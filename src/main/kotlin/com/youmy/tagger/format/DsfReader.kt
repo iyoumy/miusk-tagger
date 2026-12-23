@@ -46,7 +46,7 @@ internal object DsfReader : AudioFormatReader {
             }
         }
 
-        val durationMs = if (sampleRate != null && sampleRate > 0 && sampleCount > 0L) {
+        val durationMs = if (sampleRate != null && sampleCount > 0L) {
             (sampleCount * 1000L) / sampleRate.toLong()
         } else {
             0L
@@ -60,7 +60,7 @@ internal object DsfReader : AudioFormatReader {
         }
 
         var tags = AudioTagData()
-        if (metadataOffset > 0L && metadataOffset < fileSize) {
+        if (metadataOffset in 1..<fileSize) {
             val parsed = Id3v2Parser.parseAt(channel, metadataOffset, fileSize - metadataOffset, options)
             if (parsed != null) {
                 tags = parsed.tagData
