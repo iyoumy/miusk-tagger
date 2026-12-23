@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A lightweight, pure-Kotlin JVM 21 audio metadata reading library with zero external runtime dependencies.
+A lightweight, pure-Kotlin JVM audio metadata reading library with zero external runtime dependencies.
 
 ## Features
 
