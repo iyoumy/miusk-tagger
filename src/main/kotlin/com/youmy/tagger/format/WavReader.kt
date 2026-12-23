@@ -1,0 +1,142 @@
+package com.youmy.tagger.format
+
+import com.youmy.tagger.AudioCodec
+import com.youmy.tagger.AudioFormatReader
+import com.youmy.tagger.AudioMetadataResult
+import com.youmy.tagger.AudioProperties
+import com.youmy.tagger.AudioTagData
+import com.youmy.tagger.ContainerFormat
+import com.youmy.tagger.ReadOptions
+import com.youmy.tagger.TagWarning
+import com.youmy.tagger.internal.ChannelReader
+import com.youmy.tagger.internal.CharsetDetector
+import com.youmy.tagger.internal.TagParsingUtils
+import java.nio.channels.FileChannel
+
+internal object WavReader : AudioFormatReader {
+    override val supportedExtensions: Set<String> = ContainerFormat.WAV.extensions
+
+    override fun matchesMagic(header: ByteArray): Boolean =
+        header.size >= 12 &&
+            ChannelReader.matchesAscii(header, 0, "RIFF") &&
+            ChannelReader.matchesAscii(header, 8, "WAVE")
+
+    override fun read(
+        channel: FileChannel,
+        fileSize: Long,
+        options: ReadOptions,
+    ): AudioMetadataResult {
+        val warnings = mutableListOf<TagWarning>()
+        val header = ChannelReader.readAt(channel, 0L, 12)
+        if (!matchesMagic(header)) {
+            throw IllegalArgumentException("Not a valid RIFF/WAVE file")
+        }
+
+        var pos = 12L
+        var channels: Int? = null
+        var sampleRate: Int? = null
+        var byteRate = 0L
+        var bitDepth: Int? = null
+        var dataSize = 0L
+        var id3Tags: AudioTagData? = null
+        val infoMap = linkedMapOf<String, String>()
+
+        while (pos + 8L <= fileSize) {
+            val chHdr = ChannelReader.readAt(channel, pos, 8)
+            if (chHdr.size < 8) break
+            val chunkId = ChannelReader.readAscii(chHdr, 0, 4)
+            val chunkSize = ChannelReader.readUInt32LE(chHdr, 4)
+            val dataStart = pos + 8L
+            val chunkEnd = dataStart + chunkSize
+            if (chunkSize < 0L || chunkEnd > fileSize) break
+
+            when (chunkId) {
+                "fmt " -> if (chunkSize >= 16L) {
+                    val fmt = ChannelReader.readAt(channel, dataStart, 16)
+                    channels = ChannelReader.readUInt16LE(fmt, 2).takeIf { it > 0 }
+                    sampleRate = ChannelReader.readUInt32LE(fmt, 4).toInt().takeIf { it > 0 }
+                    byteRate = ChannelReader.readUInt32LE(fmt, 8)
+                    bitDepth = ChannelReader.readUInt16LE(fmt, 14).takeIf { it > 0 }
+                }
+                "data" -> dataSize = chunkSize
+                "id3 ", "ID3 " -> {
+                    val parsed = Id3v2Parser.parseAt(channel, dataStart, chunkSize, options)
+                    if (parsed != null) {
+                        id3Tags = parsed.tagData
+                        warnings += parsed.warnings
+                    }
+                }
+                "LIST" -> if (chunkSize >= 4L) {
+                    val listType = ChannelReader.readAt(channel, dataStart, 4)
+                    if (ChannelReader.matchesAscii(listType, 0, "INFO")) {
+                        parseListInfo(channel, dataStart + 4L, chunkEnd, options, infoMap)
+                    }
+                }
+            }
+
+            // RIFF chunks are word-aligned (padded to even byte boundary).
+            pos = chunkEnd + (chunkSize and 1L)
+        }
+
+        val durationMs = if (byteRate > 0L && dataSize > 0L) {
+            (dataSize * 1000L) / byteRate
+        } else {
+            0L
+        }
+        val bitrateKbps = if (byteRate > 0L) ((byteRate * 8L) / 1000L).toInt() else 0
+
+        val base = id3Tags ?: AudioTagData()
+        val tags = base.copy(
+            title = base.title ?: infoMap["INAM"],
+            artists = base.artists.ifEmpty { listOfNotNull(infoMap["IART"]) },
+            album = base.album ?: infoMap["IPRD"],
+            genres = base.genres.ifEmpty { listOfNotNull(infoMap["IGNR"]) },
+            releaseDate = base.releaseDate ?: infoMap["ICRD"],
+            year = base.year ?: TagParsingUtils.extractYear(infoMap["ICRD"]),
+            comment = base.comment ?: infoMap["ICMT"],
+            trackNumber = base.trackNumber ?: infoMap["ITRK"]?.toIntOrNull()?.takeIf { it > 0 },
+        )
+
+        return AudioMetadataResult(
+            properties = AudioProperties(
+                durationMs = durationMs.coerceAtLeast(0L),
+                bitrateKbps = bitrateKbps.coerceAtLeast(0),
+                sampleRate = sampleRate,
+                bitDepth = bitDepth,
+                channels = channels,
+                containerFormat = ContainerFormat.WAV,
+                codec = AudioCodec.PCM,
+                mimeType = ContainerFormat.WAV.defaultMimeType,
+                isLossless = true,
+            ),
+            tags = tags,
+            warnings = warnings,
+        )
+    }
+
+    private fun parseListInfo(
+        channel: FileChannel,
+        start: Long,
+        end: Long,
+        options: ReadOptions,
+        out: MutableMap<String, String>,
+    ) {
+        var pos = start
+        while (pos + 8L <= end) {
+            val hdr = ChannelReader.readAt(channel, pos, 8)
+            if (hdr.size < 8) break
+            val key = ChannelReader.readAscii(hdr, 0, 4)
+            val size = ChannelReader.readUInt32LE(hdr, 4)
+            val valueStart = pos + 8L
+            val valueEnd = valueStart + size
+            if (size < 0L || valueEnd > end) break
+            if (size in 1L..65536L) {
+                val bytes = ChannelReader.readAt(channel, valueStart, size.toInt())
+                val decoded = CharsetDetector.decodeLatin1Smart(bytes, fallbackCharsets = options.fallbackCharsets)
+                    .text.trim()
+                if (decoded.isNotEmpty()) out[key] = decoded
+            }
+            pos = valueEnd + (size and 1L)
+        }
+    }
+}
