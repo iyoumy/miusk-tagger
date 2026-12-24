@@ -212,15 +212,25 @@ internal object Mp4Reader : AudioFormatReader {
     private fun parseMvhdDurationMs(data: ByteArray): Long {
         if (data.size < 20) return 0L
         val version = data[0].toInt() and 0xFF
-        return if (version == 1 && data.size >= 32) {
-            val timeScale = ChannelReader.readUInt32BE(data, 20)
-            val duration = ChannelReader.readInt64BE(data, 24)
-            if (timeScale > 0L && duration > 0L) (duration * 1000L) / timeScale else 0L
-        } else {
-            val timeScale = ChannelReader.readUInt32BE(data, 12)
-            val duration = ChannelReader.readUInt32BE(data, 16)
-            if (timeScale > 0L && duration > 0L) (duration * 1000L) / timeScale else 0L
+        val timeScale: Long
+        val duration: Long
+        when (version) {
+            1 -> {
+                if (data.size < 32) return 0L
+                timeScale = ChannelReader.readUInt32BE(data, 20)
+                duration = ChannelReader.readInt64BE(data, 24)
+            }
+            0 -> {
+                timeScale = ChannelReader.readUInt32BE(data, 12)
+                duration = ChannelReader.readUInt32BE(data, 16)
+            }
+            else -> return 0L
         }
+        if (timeScale <= 0L || duration <= 0L) return 0L
+        val wholeSeconds = duration / timeScale
+        if (wholeSeconds > Long.MAX_VALUE / 1000L) return Long.MAX_VALUE
+        val remainder = duration % timeScale
+        return wholeSeconds * 1000L + (remainder * 1000L) / timeScale
     }
 
     private data class AlacInfo(
@@ -242,7 +252,8 @@ internal object Mp4Reader : AudioFormatReader {
                 val sampleRate = ChannelReader.readUInt32BE(sampleEntry, i + 32).toInt().takeIf { it > 0 }
                 return AlacInfo(bitDepth, channels, sampleRate)
             }
-            if (boxSize < 8L) break
+            val remaining = (sampleEntry.size - i).toLong()
+            if (boxSize < 8L || boxSize > remaining) break
             i += boxSize.toInt()
         }
         return AlacInfo(null, null, null)

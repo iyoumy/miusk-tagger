@@ -287,4 +287,34 @@ class Mp4ReaderTest {
             withTempChannel(noMoov) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
         }
     }
+
+    @Test
+    fun `does not loop or throw on overflowing alac sub-box sizes and truncated mvhd v1`() {
+        for (evilSize in listOf(0xFFFFFFF8L, 0xFFFFFFFFL)) {
+            val evilSubBoxes = ByteBuilder()
+                .writeUInt32BE(8L)
+                .writeAscii("free")
+                .writeUInt32BE(evilSize)
+                .writeAscii("free")
+                .writeZeros(16)
+                .toByteArray()
+            val alacEntry = audioSampleEntry("alac", channels = 2, sampleSize = 16, sampleRate = 44100, extra = evilSubBoxes)
+            // Truncated mvhd v1 (only 24 bytes instead of >= 32)
+            val truncatedMvhdV1 = buildMp4Box(
+                "mvhd",
+                ByteBuilder()
+                    .writeUInt8(1)
+                    .writeZeros(3)
+                    .writeInt64BE(0)
+                    .writeInt64BE(0)
+                    .writeUInt32BE(1000)
+                    .toByteArray(),
+            )
+            val file = buildMp4Ftyp() + buildMp4Box("moov", truncatedMvhdV1 + trakBox("soun", alacEntry))
+            val res = withTempChannel(file) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
+            assertEquals(AudioCodec.ALAC, res.properties.codec)
+            assertEquals(0L, res.properties.durationMs)
+            assertEquals(44100, res.properties.sampleRate)
+        }
+    }
 }

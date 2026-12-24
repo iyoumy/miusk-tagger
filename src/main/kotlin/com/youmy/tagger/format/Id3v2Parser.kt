@@ -95,31 +95,33 @@ internal object Id3v2Parser {
             if (body[pos].toInt() == 0) break
 
             val frameId: String
-            val frameSize: Int
+            val frameSize: Long
             var frameFlags2 = 0
 
             if (majorVersion == 2) {
                 frameId = ChannelReader.readAscii(body, pos, 3)
-                frameSize = ChannelReader.readUInt24BE(body, pos + 3)
+                frameSize = ChannelReader.readUInt24BE(body, pos + 3).toLong()
             } else {
                 frameId = ChannelReader.readAscii(body, pos, 4)
                 frameSize = if (majorVersion == 4) {
-                    ChannelReader.readSyncSafeInt32(body, pos + 4)
+                    ChannelReader.readSyncSafeInt32(body, pos + 4).toLong()
                 } else {
-                    ChannelReader.readUInt32BE(body, pos + 4).toInt()
+                    ChannelReader.readUInt32BE(body, pos + 4)
                 }
                 frameFlags2 = body[pos + 9].toInt() and 0xFF
             }
 
             pos += frameHeaderSize
             if (!isValidFrameId(frameId)) break
-            if (frameSize <= 0 || pos + frameSize > body.size) {
+            val remaining = (body.size - pos).toLong()
+            if (frameSize <= 0L || frameSize > remaining) {
                 warnings += TagWarning("ID3V2_FRAME_TRUNCATED", "Frame $frameId truncated (size=$frameSize)")
                 break
             }
 
-            var frameBytes = body.copyOfRange(pos, pos + frameSize)
-            pos += frameSize
+            val safeFrameSize = frameSize.toInt()
+            var frameBytes = body.copyOfRange(pos, pos + safeFrameSize)
+            pos += safeFrameSize
 
             if (majorVersion == 4) {
                 // Frame-level unsynchronisation (bit 1 of format flags)

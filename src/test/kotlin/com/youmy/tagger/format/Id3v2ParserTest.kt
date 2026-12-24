@@ -435,5 +435,22 @@ class Id3v2ParserTest {
             assertNotNull(res)
             assertEquals(listOf("ID3V2_FRAME_TRUNCATED"), res.warnings.map { it.code })
         }
+
+        // ID3v2.3 frameSize=0x7FFFFFFF must not overflow pos + frameSize and crash copyOfRange
+        run {
+            val validTitle = textFrame(3, "TIT2", 3, "Safe Title", charset = Charsets.UTF_8)
+            val overflowFrame = ByteBuilder()
+                .writeAscii("TALB")
+                .writeUInt32BE(0x7FFFFFFFL)
+                .writeUInt8(0)
+                .writeUInt8(0)
+                .writeUtf8("Tail")
+                .toByteArray()
+            val tag = buildId3v2Tag(majorVersion = 3, frames = listOf(validTitle, overflowFrame))
+            val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+            assertNotNull(res)
+            assertEquals("Safe Title", res.tagData.title)
+            assertEquals(listOf("ID3V2_FRAME_TRUNCATED"), res.warnings.map { it.code })
+        }
     }
 }

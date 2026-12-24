@@ -56,6 +56,10 @@ class ImageSnifferAndPictureParserTest {
         assertEquals(ImageInfo("image/webp", 800, 600), ImageSniffer.sniff(minimalWebpVp8l(800, 600)))
         assertEquals(ImageInfo("image/webp", 512, 384), ImageSniffer.sniff(minimalWebpVp8(512, 384)))
 
+        // Exact 25-byte minimal VP8L must succeed without needing trailing padding bytes
+        val exactVp8l = minimalWebpVp8l(321, 123).copyOf(25)
+        assertEquals(ImageInfo("image/webp", 321, 123), ImageSniffer.sniff(exactVp8l))
+
         val truncatedWebp = minimalWebpVp8x(100, 100).copyOf(20)
         assertEquals(ImageInfo("image/webp", null, null), ImageSniffer.sniff(truncatedWebp))
     }
@@ -70,10 +74,12 @@ class ImageSnifferAndPictureParserTest {
     }
 
     @Test
-    fun `ImageSniffer normalizes fallback MIME types`() {
+    fun `ImageSniffer normalizes fallback MIME types and rejects unsafe non-raster MIMEs`() {
         val unknown = byteArrayOf(1, 2, 3, 4)
         assertEquals(ImageInfo("image/jpeg"), ImageSniffer.sniff(unknown, "  IMAGE/JPG  "))
         assertEquals(ImageInfo("image/bmp"), ImageSniffer.sniff(unknown, "image/bmp"))
+        assertEquals(ImageInfo("application/octet-stream"), ImageSniffer.sniff(unknown, "image/svg+xml"))
+        assertEquals(ImageInfo("application/octet-stream"), ImageSniffer.sniff(unknown, "text/html"))
         assertEquals(ImageInfo("application/octet-stream"), ImageSniffer.sniff(unknown, "text/plain"))
         assertEquals(ImageInfo("application/octet-stream"), ImageSniffer.sniff(unknown, null))
     }

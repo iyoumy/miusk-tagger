@@ -7,6 +7,15 @@ internal data class ImageInfo(
 )
 
 internal object ImageSniffer {
+    private val SAFE_RASTER_MIMES = setOf(
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "image/bmp",
+        "image/avif",
+    )
+
     fun sniff(data: ByteArray, declaredMime: String? = null): ImageInfo {
         if (data.size >= 24 &&
             (data[0].toInt() and 0xFF) == 0x89 &&
@@ -47,11 +56,18 @@ internal object ImageSniffer {
             return ImageInfo("image/gif", width.takeIf { it > 0 }, height.takeIf { it > 0 })
         }
 
+        if (data.size >= 26 && data[0].toInt() == 'B'.code && data[1].toInt() == 'M'.code) {
+            val width = ChannelReader.readInt32LE(data, 18)
+            val rawHeight = ChannelReader.readInt32LE(data, 22)
+            val height = if (rawHeight == Int.MIN_VALUE) null else kotlin.math.abs(rawHeight)
+            return ImageInfo("image/bmp", width.takeIf { it > 0 }, height?.takeIf { it > 0 })
+        }
+
         val normalizedMime = declaredMime
             ?.trim()
             ?.lowercase()
             ?.let { if (it == "image/jpg") "image/jpeg" else it }
-            ?.takeIf { it.startsWith("image/") }
+            ?.takeIf { it in SAFE_RASTER_MIMES }
             ?: "application/octet-stream"
         return ImageInfo(normalizedMime)
     }
@@ -66,12 +82,13 @@ internal object ImageSniffer {
             while (i < data.size && (data[i].toInt() and 0xFF) == 0xFF) i++
             if (i >= data.size) break
             val marker = data[i++].toInt() and 0xFF
-            if (marker == 0xD8 || marker == 0xD9 || marker == 0x01 || marker in 0xD0..0xD7) {
+            if (marker == 0xDA || marker == 0xD9) break
+            if (marker == 0x00 || marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7) {
                 continue
             }
             if (i + 1 >= data.size) break
             val segmentLength = ChannelReader.readUInt16BE(data, i)
-            if (segmentLength < 2 || i + segmentLength > data.size) break
+            if (segmentLength < 2 || segmentLength > data.size - i) break
 
             val isSof = marker in 0xC0..0xC3 ||
                 marker in 0xC5..0xC7 ||
@@ -88,9 +105,9 @@ internal object ImageSniffer {
     }
 
     private fun parseWebpDimensions(data: ByteArray): Pair<Int?, Int?> {
-        if (data.size < 30) return null to null
+        if (data.size < 25) return null to null
         return when {
-            ChannelReader.matchesAscii(data, 12, "VP8X") -> {
+            ChannelReader.matchesAscii(data, 12, "VP8X") && data.size >= 30 -> {
                 val width = 1 + (data[24].toInt() and 0xFF) +
                     ((data[25].toInt() and 0xFF) shl 8) +
                     ((data[26].toInt() and 0xFF) shl 16)
@@ -99,7 +116,9 @@ internal object ImageSniffer {
                     ((data[29].toInt() and 0xFF) shl 16)
                 width.takeIf { it > 0 } to height.takeIf { it > 0 }
             }
-            ChannelReader.matchesAscii(data, 12, "VP8L") && data.size >= 25 -> {
+            ChannelReader.matchesAscii(data, 12, "VP8L") &&
+                data.size >= 25 &&
+                (data[20].toInt() and 0xFF) == 0x2F -> {
                 val bits = ChannelReader.readUInt32LE(data, 21)
                 val width = ((bits and 0x3FFFL) + 1L).toInt()
                 val height = (((bits shr 14) and 0x3FFFL) + 1L).toInt()
