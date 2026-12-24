@@ -58,6 +58,7 @@ internal object WavReader : AudioFormatReader {
                     byteRate = ChannelReader.readUInt32LE(fmt, 8)
                     bitDepth = ChannelReader.readUInt16LE(fmt, 14).takeIf { it > 0 }
                 }
+
                 "data" -> dataSize = chunkSize
                 "id3 ", "ID3 " -> {
                     val parsed = Id3v2Parser.parseAt(channel, dataStart, chunkSize, options)
@@ -66,6 +67,7 @@ internal object WavReader : AudioFormatReader {
                         warnings += parsed.warnings
                     }
                 }
+
                 "LIST" -> if (chunkSize >= 4L) {
                     val listType = ChannelReader.readAt(channel, dataStart, 4)
                     if (ChannelReader.matchesAscii(listType, 0, "INFO")) {

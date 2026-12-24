@@ -494,11 +494,11 @@ internal object Id3v2Parser {
                     isMusicians -> CreditRole.PERFORMER
                     "producer" in roleLower -> CreditRole.PRODUCER
                     "arranger" in roleLower -> CreditRole.ARRANGER
+                    "remixer" in roleLower -> CreditRole.REMIXER
                     "mix" in roleLower || "engineer" in roleLower -> CreditRole.MIXER
                     "composer" in roleLower -> CreditRole.COMPOSER
                     "lyricist" in roleLower -> CreditRole.LYRICIST
                     "conductor" in roleLower -> CreditRole.CONDUCTOR
-                    "remixer" in roleLower -> CreditRole.REMIXER
                     else -> CreditRole.PERFORMER
                 }
                 credits += CreditEntry(

@@ -58,15 +58,32 @@ class DefaultAudioTagger(
             val probeLen = minOf(fileSize, 32L).toInt()
             val header = ChannelReader.readAt(channel, 0L, probeLen)
             val ext = path.fileName?.toString()?.substringAfterLast('.', "")?.lowercase().orEmpty()
+            val id3PayloadOffset = leadingId3PayloadOffset(header, fileSize)
+            val id3PayloadHeader = id3PayloadOffset?.let { offset ->
+                ChannelReader.readAt(channel, offset, minOf(fileSize - offset, 32L).toInt())
+            }
 
             // Prefer magic bytes so misnamed files parse correctly; MP3 is placed last in the reader list
             // because raw MP3 streams start with frame sync bytes rather than a unique ASCII magic.
-            val reader = readers.firstOrNull { it.matchesMagic(header) }
+            val reader = id3PayloadHeader
+                ?.let { payloadHeader -> readers.firstOrNull { reader ->
+                    "mp3" !in reader.supportedExtensions && reader.matchesMagic(payloadHeader)
+                } }
+                ?: readers.firstOrNull { it.matchesMagic(header) }
                 ?: readersByExtension[ext]
                 ?: throw UnsupportedAudioFormatException("Unsupported audio format for file: $path")
 
             return reader.read(channel, fileSize, options)
         }
+    }
+
+    private fun leadingId3PayloadOffset(header: ByteArray, fileSize: Long): Long? {
+        if (header.size < 10 || !ChannelReader.matchesAscii(header, 0, "ID3")) return null
+        if ((6..9).any { (header[it].toInt() and 0x80) != 0 }) return null
+
+        val tagSize = ChannelReader.readSyncSafeInt32(header, 6).toLong()
+        val payloadOffset = 10L + tagSize
+        return payloadOffset.takeIf { it < fileSize && it >= 10L }
     }
 }
 
