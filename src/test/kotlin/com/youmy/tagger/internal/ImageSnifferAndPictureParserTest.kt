@@ -5,6 +5,8 @@ import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.testutil.ByteBuilder
 import com.youmy.tagger.testutil.buildFlacPictureBlock
+import com.youmy.tagger.testutil.minimalBmpCoreHeader
+import com.youmy.tagger.testutil.minimalBmpInfoHeader
 import com.youmy.tagger.testutil.minimalGif
 import com.youmy.tagger.testutil.minimalJpeg
 import com.youmy.tagger.testutil.minimalPng
@@ -56,8 +58,9 @@ class ImageSnifferAndPictureParserTest {
         assertEquals(ImageInfo("image/webp", 800, 600), ImageSniffer.sniff(minimalWebpVp8l(800, 600)))
         assertEquals(ImageInfo("image/webp", 512, 384), ImageSniffer.sniff(minimalWebpVp8(512, 384)))
 
-        // Exact 25-byte minimal VP8L must succeed without needing trailing padding bytes
-        val exactVp8l = minimalWebpVp8l(321, 123).copyOf(25)
+        // Exact 25-byte minimal VP8L must succeed without trailing padding bytes
+        val exactVp8l = minimalWebpVp8l(321, 123)
+        assertEquals(25, exactVp8l.size)
         assertEquals(ImageInfo("image/webp", 321, 123), ImageSniffer.sniff(exactVp8l))
 
         val truncatedWebp = minimalWebpVp8x(100, 100).copyOf(20)
@@ -71,6 +74,20 @@ class ImageSnifferAndPictureParserTest {
 
         val truncatedGif = "GIF89a".toByteArray(Charsets.ISO_8859_1)
         assertEquals(ImageInfo("image/gif", null, null), ImageSniffer.sniff(truncatedGif, "image/gif"))
+    }
+
+    @Test
+    fun `ImageSniffer parses BMP info and core headers handles negative heights and rejects invalid DIB headers`() {
+        assertEquals(ImageInfo("image/bmp", 640, 480), ImageSniffer.sniff(minimalBmpInfoHeader(640, 480)))
+        // Top-down BMP uses negative height
+        assertEquals(ImageInfo("image/bmp", 300, 200), ImageSniffer.sniff(minimalBmpInfoHeader(300, -200)))
+        // Int.MIN_VALUE height must not overflow abs()
+        assertEquals(ImageInfo("image/bmp", 300, null), ImageSniffer.sniff(minimalBmpInfoHeader(300, Int.MIN_VALUE)))
+        // OS/2 BITMAPCOREHEADER (12-byte DIB header, 16-bit unsigned dims)
+        assertEquals(ImageInfo("image/bmp", 256, 128), ImageSniffer.sniff(minimalBmpCoreHeader(256, 128)))
+        // Random data starting with "BM" but invalid DIB header size must not be misidentified as BMP
+        val fakeBm = minimalBmpInfoHeader(100, 100, dibHeaderSize = 9999)
+        assertEquals(ImageInfo("application/octet-stream"), ImageSniffer.sniff(fakeBm))
     }
 
     @Test

@@ -47,12 +47,6 @@ internal object ChannelReader {
             ((bytes[offset + 2].toLong() and 0xFFL) shl 16) or
             ((bytes[offset + 3].toLong() and 0xFFL) shl 24)
 
-    fun readInt32LE(bytes: ByteArray, offset: Int): Int =
-        (bytes[offset].toInt() and 0xFF) or
-            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
-            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
-            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
-
     fun readInt64BE(bytes: ByteArray, offset: Int): Long {
         var value = 0L
         for (i in 0 until 8) {
@@ -88,23 +82,8 @@ internal object ChannelReader {
         return true
     }
 
-    fun readUInt32BEAt(channel: FileChannel, offset: Long): Long? {
-        val bytes = readAt(channel, offset, 4)
-        return if (bytes.size == 4) readUInt32BE(bytes, 0) else null
-    }
-
-    fun readUInt32LEAt(channel: FileChannel, offset: Long): Long? {
-        val bytes = readAt(channel, offset, 4)
-        return if (bytes.size == 4) readUInt32LE(bytes, 0) else null
-    }
-
     fun readInt64BEAt(channel: FileChannel, offset: Long): Long? {
         val bytes = readAt(channel, offset, 8)
         return if (bytes.size == 8) readInt64BE(bytes, 0) else null
-    }
-
-    fun readInt64LEAt(channel: FileChannel, offset: Long): Long? {
-        val bytes = readAt(channel, offset, 8)
-        return if (bytes.size == 8) readInt64LE(bytes, 0) else null
     }
 }

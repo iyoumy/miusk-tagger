@@ -15,6 +15,7 @@ import java.nio.channels.FileChannel
 
 internal object FlacReader : AudioFormatReader {
     override val supportedExtensions: Set<String> = ContainerFormat.FLAC.extensions
+    override val allowsLeadingId3: Boolean = true
 
     private const val BLOCK_STREAMINFO = 0
     private const val BLOCK_VORBIS_COMMENT = 4

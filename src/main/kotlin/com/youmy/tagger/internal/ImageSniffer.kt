@@ -56,11 +56,21 @@ internal object ImageSniffer {
             return ImageInfo("image/gif", width.takeIf { it > 0 }, height.takeIf { it > 0 })
         }
 
-        if (data.size >= 26 && data[0].toInt() == 'B'.code && data[1].toInt() == 'M'.code) {
-            val width = ChannelReader.readInt32LE(data, 18)
-            val rawHeight = ChannelReader.readInt32LE(data, 22)
-            val height = if (rawHeight == Int.MIN_VALUE) null else kotlin.math.abs(rawHeight)
-            return ImageInfo("image/bmp", width.takeIf { it > 0 }, height?.takeIf { it > 0 })
+        if (data.size >= 22 && data[0].toInt() == 'B'.code && data[1].toInt() == 'M'.code) {
+            val dibHeaderSize = ChannelReader.readUInt32LE(data, 14)
+            when {
+                dibHeaderSize in 40L..124L && data.size >= 26 -> {
+                    val width = ChannelReader.readUInt32LE(data, 18).toInt()
+                    val rawHeight = ChannelReader.readUInt32LE(data, 22).toInt()
+                    val height = if (rawHeight == Int.MIN_VALUE) null else kotlin.math.abs(rawHeight)
+                    return ImageInfo("image/bmp", width.takeIf { it > 0 }, height?.takeIf { it > 0 })
+                }
+                dibHeaderSize == 12L -> {
+                    val width = ChannelReader.readUInt16LE(data, 18)
+                    val height = ChannelReader.readUInt16LE(data, 20)
+                    return ImageInfo("image/bmp", width.takeIf { it > 0 }, height.takeIf { it > 0 })
+                }
+            }
         }
 
         val normalizedMime = declaredMime
@@ -117,7 +127,6 @@ internal object ImageSniffer {
                 width.takeIf { it > 0 } to height.takeIf { it > 0 }
             }
             ChannelReader.matchesAscii(data, 12, "VP8L") &&
-                data.size >= 25 &&
                 (data[20].toInt() and 0xFF) == 0x2F -> {
                 val bits = ChannelReader.readUInt32LE(data, 21)
                 val width = ((bits and 0x3FFFL) + 1L).toInt()

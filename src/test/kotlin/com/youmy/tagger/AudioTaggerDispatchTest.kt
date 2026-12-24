@@ -98,6 +98,24 @@ class AudioTaggerDispatchTest {
     }
 
     @Test
+    fun `does not route leading ID3v2 files to readers that do not support leading ID3`() {
+        val leadingId3 = buildId3v2Tag(
+            majorVersion = 3,
+            frames = listOf(
+                buildId3v2Frame(3, "TIT2", ByteBuilder().writeUInt8(3).writeUtf8("MP3 Title").toByteArray()),
+            ),
+        )
+        // Payload happens to start with OggS bytes before valid MPEG frames; OggReader cannot skip leading ID3,
+        // so dispatch must keep it on Mp3Reader instead of crashing inside OggReader.
+        val mp3WithOggLikeGarbage = leadingId3 + "OggS".toByteArray(Charsets.ISO_8859_1) + buildMpegFrame() + buildMpegFrame()
+        withTempFile("id3-then-oggs.mp3", mp3WithOggLikeGarbage) { path ->
+            val result = MiuskTagger.read(path)
+            assertEquals(ContainerFormat.MP3, result.properties.containerFormat)
+            assertEquals("MP3 Title", result.tags.title)
+        }
+    }
+
+    @Test
     fun `falls back to case-insensitive extension when header magic misses`() {
         val mpeg = buildMpegFrame()
         // 40 leading zeros exceed the 32-byte probe window, so magic match fails and .MP3 extension fallback kicks in.

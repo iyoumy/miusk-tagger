@@ -317,4 +317,28 @@ class Mp4ReaderTest {
             assertEquals(44100, res.properties.sampleRate)
         }
     }
+
+    @Test
+    fun `clamps overflowing mvhd v1 duration at Long MAX_VALUE boundary and ignores unknown versions`() {
+        // Exact boundary where wholeSeconds == Long.MAX_VALUE / 1000L and remainderMs == 808 (would overflow Long by 1).
+        val maxWholeSeconds = Long.MAX_VALUE / 1000L
+        val boundaryDuration = maxWholeSeconds * 500L + 404L
+        val boundaryFile = buildMp4Ftyp() + buildMp4Box("moov", mvhdV1(500L, boundaryDuration))
+        val boundaryRes = withTempChannel(boundaryFile) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
+        assertEquals(Long.MAX_VALUE, boundaryRes.properties.durationMs)
+
+        // Exact Long.MAX_VALUE ms without overflow (wholeSeconds == Long.MAX_VALUE / 1000L, remainderMs == 807)
+        val exactMaxFile = buildMp4Ftyp() + buildMp4Box("moov", mvhdV1(1000L, Long.MAX_VALUE))
+        val exactMaxRes = withTempChannel(exactMaxFile) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
+        assertEquals(Long.MAX_VALUE, exactMaxRes.properties.durationMs)
+
+        // Unsupported mvhd version (version == 2) returns 0ms safely
+        val unknownVersionMvhd = buildMp4Box(
+            "mvhd",
+            ByteBuilder().writeUInt8(2).writeZeros(31).toByteArray(),
+        )
+        val unknownFile = buildMp4Ftyp() + buildMp4Box("moov", unknownVersionMvhd)
+        val unknownRes = withTempChannel(unknownFile) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
+        assertEquals(0L, unknownRes.properties.durationMs)
+    }
 }

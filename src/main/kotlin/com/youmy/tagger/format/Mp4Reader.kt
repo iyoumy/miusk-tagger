@@ -228,9 +228,14 @@ internal object Mp4Reader : AudioFormatReader {
         }
         if (timeScale <= 0L || duration <= 0L) return 0L
         val wholeSeconds = duration / timeScale
-        if (wholeSeconds > Long.MAX_VALUE / 1000L) return Long.MAX_VALUE
-        val remainder = duration % timeScale
-        return wholeSeconds * 1000L + (remainder * 1000L) / timeScale
+        val remainderMs = ((duration % timeScale) * 1000L) / timeScale
+        val maxWholeSeconds = Long.MAX_VALUE / 1000L
+        if (wholeSeconds > maxWholeSeconds ||
+            (wholeSeconds == maxWholeSeconds && remainderMs > Long.MAX_VALUE - maxWholeSeconds * 1000L)
+        ) {
+            return Long.MAX_VALUE
+        }
+        return wholeSeconds * 1000L + remainderMs
     }
 
     private data class AlacInfo(

@@ -199,13 +199,38 @@ internal fun minimalWebpVp8l(width: Int, height: Int): ByteArray = ByteBuilder()
     val h = (height - 1) and 0x3FFF
     val packed = (w.toLong() and 0x3FFFL) or ((h.toLong() and 0x3FFFL) shl 14)
     writeAscii("RIFF")
-    writeUInt32LE(22)
+    writeUInt32LE(17)
     writeAscii("WEBP")
     writeAscii("VP8L")
-    writeUInt32LE(10)
+    writeUInt32LE(5)
     writeUInt8(0x2F) // VP8L signature
     writeUInt32LE(packed)
-    writeZeros(5) // pad to >= 30 bytes because ImageSniffer requires data.size >= 30
+}.toByteArray()
+
+internal fun minimalBmpInfoHeader(
+    width: Int,
+    height: Int,
+    dibHeaderSize: Int = 40,
+): ByteArray = ByteBuilder().apply {
+    writeAscii("BM")
+    writeUInt32LE(14 + dibHeaderSize)
+    writeUInt32LE(0) // reserved
+    writeUInt32LE(14 + dibHeaderSize) // pixel data offset
+    writeUInt32LE(dibHeaderSize)
+    writeUInt32LE(width)
+    writeUInt32LE(height)
+}.toByteArray()
+
+internal fun minimalBmpCoreHeader(width: Int, height: Int): ByteArray = ByteBuilder().apply {
+    writeAscii("BM")
+    writeUInt32LE(26)
+    writeUInt32LE(0)
+    writeUInt32LE(26)
+    writeUInt32LE(12) // BITMAPCOREHEADER
+    writeUInt16LE(width)
+    writeUInt16LE(height)
+    writeUInt16LE(1) // planes
+    writeUInt16LE(24) // bpp
 }.toByteArray()
 
 internal fun minimalWebpVp8(width: Int, height: Int): ByteArray = ByteBuilder().apply {

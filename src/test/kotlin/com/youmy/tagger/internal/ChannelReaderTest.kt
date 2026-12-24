@@ -101,18 +101,12 @@ class ChannelReaderTest {
             assertContentEquals(byteArrayOf(0x07, 0x08, 0x09), ChannelReader.readAt(ch, 6L, 10))
 
             // Positional reads are independent
-            assertEquals(0x01020304L, ChannelReader.readUInt32BEAt(ch, 0L))
-            assertEquals(0x04030201L, ChannelReader.readUInt32LEAt(ch, 0L))
             assertEquals(0x0102030405060708L, ChannelReader.readInt64BEAt(ch, 0L))
-            assertEquals(0x0807060504030201L, ChannelReader.readInt64LEAt(ch, 0L))
-            // Second read at same offset still succeeds
-            assertEquals(0x02030405L, ChannelReader.readUInt32BEAt(ch, 1L))
+            // Second read at a different offset still succeeds
+            assertEquals(0x0203040506070809L, ChannelReader.readInt64BEAt(ch, 1L))
 
             // Short EOF returns null
-            assertNull(ChannelReader.readUInt32BEAt(ch, 6L))
-            assertNull(ChannelReader.readUInt32LEAt(ch, 6L))
             assertNull(ChannelReader.readInt64BEAt(ch, 2L))
-            assertNull(ChannelReader.readInt64LEAt(ch, 2L))
         }
     }
 }
