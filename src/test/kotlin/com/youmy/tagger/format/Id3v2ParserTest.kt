@@ -210,6 +210,36 @@ class Id3v2ParserTest {
     }
 
     @Test
+    fun `ID3v2_4 tag-level unsynchronisation decodes frame payloads without frame-level flag`() {
+        val jpeg = minimalJpeg(640, 480)
+        val apicRaw = ByteBuilder()
+            .writeUInt8(0)
+            .writeAscii("image/jpeg")
+            .writeUInt8(0)
+            .writeUInt8(3)
+            .writeUInt8(0)
+            .writeBytes(jpeg)
+            .toByteArray()
+
+        val tag = buildId3v2Tag(
+            majorVersion = 4,
+            flags = 0x80, // tag-level unsynchronisation
+            frames = listOf(
+                buildId3v2Frame(4, "APIC", applyUnsync(apicRaw), flags2 = 0x00),
+            ),
+        )
+
+        val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+        assertNotNull(res)
+        assertTrue(res.warnings.isEmpty())
+        assertEquals(1, res.tagData.pictures.size)
+        assertEquals("image/jpeg", res.tagData.pictures[0].mimeType)
+        assertEquals(640, res.tagData.pictures[0].width)
+        assertEquals(480, res.tagData.pictures[0].height)
+        assertContentEquals(jpeg, res.tagData.pictures[0].data)
+    }
+
+    @Test
     fun `parses TIPL TMCL TXXX UFID COMM USLT SYLT and APIC special frames`() {
         val png = minimalPng(400, 300)
 

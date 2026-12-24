@@ -17,10 +17,6 @@ class UnsupportedAudioFormatException(message: String) : RuntimeException(messag
 interface AudioFormatReader {
     val supportedExtensions: Set<String>
 
-    /** Whether [read] can handle containers preceded by a leading ID3v2 tag (e.g. FLAC). */
-    val allowsLeadingId3: Boolean
-        get() = false
-
     fun matchesMagic(header: ByteArray): Boolean
 
     fun read(
@@ -80,11 +76,12 @@ class DefaultAudioTagger(
         header: ByteArray,
         fileSize: Long,
     ): AudioFormatReader? {
+        val flacReader = readers.firstOrNull { it === FlacReader } ?: return null
         if (!Id3v2Parser.hasHeader(header)) return null
         val payloadOffset = 10L + ChannelReader.readSyncSafeInt32(header, 6).toLong()
         if (payloadOffset !in 10L until fileSize) return null
         val payloadHeader = ChannelReader.readAt(channel, payloadOffset, minOf(fileSize - payloadOffset, 32L).toInt())
-        return readers.firstOrNull { it.allowsLeadingId3 && it.matchesMagic(payloadHeader) }
+        return flacReader.takeIf { it.matchesMagic(payloadHeader) }
     }
 }
 

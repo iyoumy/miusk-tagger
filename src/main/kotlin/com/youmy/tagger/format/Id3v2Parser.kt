@@ -122,16 +122,16 @@ internal object Id3v2Parser {
             pos += safeFrameSize
 
             if (majorVersion == 4) {
-                // Frame-level unsynchronisation (bit 1 of format flags)
-                if ((frameFlags2 and 0x02) != 0) {
+                // Skip compressed or encrypted frames before decoding payload.
+                if ((frameFlags2 and 0x0C) != 0) continue
+                // Unsynchronisation applies when either tag-level or frame-level flag is set.
+                if (globalUnsync || (frameFlags2 and 0x02) != 0) {
                     frameBytes = removeUnsynchronisation(frameBytes)
                 }
                 // Data length indicator (bit 0) prepends a 4-byte syncsafe integer.
                 if ((frameFlags2 and 0x01) != 0 && frameBytes.size >= 4) {
                     frameBytes = frameBytes.copyOfRange(4, frameBytes.size)
                 }
-                // Skip compressed or encrypted frames we cannot decode safely.
-                if ((frameFlags2 and 0x0C) != 0) continue
             } else if (majorVersion == 3) {
                 if ((frameFlags2 and 0xC0) != 0) continue
             }
@@ -621,52 +621,53 @@ internal object Id3v2Parser {
 
         private fun parseApic(bytes: ByteArray) {
             if (bytes.size < 4) return
-            val encoding = bytes[0].toInt() and 0xFF
             val mimeEnd = bytes.indexOfFrom(0, 1)
             if (mimeEnd < 0 || mimeEnd + 2 >= bytes.size) return
             val declaredMime = String(bytes, 1, mimeEnd - 1, Charsets.ISO_8859_1)
-            val pictureTypeCode = bytes[mimeEnd + 1].toInt() and 0xFF
-            val descStart = mimeEnd + 2
-            val descEnd = findNullTerminator(bytes, descStart, bytes.size, encoding)
-            val desc = if (descEnd > descStart) decodeSegment(bytes.copyOfRange(descStart, descEnd), encoding).trim().takeIf { it.isNotEmpty() } else null
-            val dataStart = if (descEnd >= 0) descEnd + nullTermSize(encoding) else descStart
-            if (dataStart >= bytes.size) return
-            val dataLen = bytes.size - dataStart
-            if (dataLen > options.maxPictureBytes) {
-                warnings += TagWarning("PICTURE_TOO_LARGE", "APIC picture skipped ($dataLen bytes exceeds limit)")
-                return
-            }
-            val data = bytes.copyOfRange(dataStart, bytes.size)
-            val sniffed = ImageSniffer.sniff(data, declaredMime)
-            pictures += EmbeddedPicture(
-                mimeType = sniffed.mimeType,
-                pictureType = PictureType.fromCode(pictureTypeCode),
-                description = desc,
-                data = data,
-                width = sniffed.width,
-                height = sniffed.height,
+            parsePictureFrame(
+                bytes = bytes,
+                declaredMime = declaredMime,
+                pictureTypeOffset = mimeEnd + 1,
+                frameName = "APIC",
             )
         }
 
         private fun parsePicV22(bytes: ByteArray) {
             if (bytes.size < 6) return
-            val encoding = bytes[0].toInt() and 0xFF
-            val fmt = ChannelReader.readAscii(bytes, 1, 3).uppercase()
-            val declaredMime = when (fmt) {
+            val declaredMime = when (ChannelReader.readAscii(bytes, 1, 3).uppercase()) {
                 "JPG", "JPE" -> "image/jpeg"
                 "PNG" -> "image/png"
                 "GIF" -> "image/gif"
                 else -> "application/octet-stream"
             }
-            val pictureTypeCode = bytes[4].toInt() and 0xFF
-            val descStart = 5
+            parsePictureFrame(
+                bytes = bytes,
+                declaredMime = declaredMime,
+                pictureTypeOffset = 4,
+                frameName = "PIC",
+            )
+        }
+
+        private fun parsePictureFrame(
+            bytes: ByteArray,
+            declaredMime: String,
+            pictureTypeOffset: Int,
+            frameName: String,
+        ) {
+            val encoding = bytes[0].toInt() and 0xFF
+            val pictureTypeCode = bytes[pictureTypeOffset].toInt() and 0xFF
+            val descStart = pictureTypeOffset + 1
             val descEnd = findNullTerminator(bytes, descStart, bytes.size, encoding)
-            val desc = if (descEnd > descStart) decodeSegment(bytes.copyOfRange(descStart, descEnd), encoding).trim().takeIf { it.isNotEmpty() } else null
+            val desc = if (descEnd > descStart) {
+                decodeSegment(bytes.copyOfRange(descStart, descEnd), encoding).trim().takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
             val dataStart = if (descEnd >= 0) descEnd + nullTermSize(encoding) else descStart
             if (dataStart >= bytes.size) return
             val dataLen = bytes.size - dataStart
             if (dataLen > options.maxPictureBytes) {
-                warnings += TagWarning("PICTURE_TOO_LARGE", "PIC picture skipped ($dataLen bytes exceeds limit)")
+                warnings += TagWarning("PICTURE_TOO_LARGE", "$frameName picture skipped ($dataLen bytes exceeds limit)")
                 return
             }
             val data = bytes.copyOfRange(dataStart, bytes.size)
