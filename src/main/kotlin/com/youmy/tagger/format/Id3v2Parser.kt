@@ -12,11 +12,9 @@ import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.ReplayGainInfo
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
-import com.youmy.tagger.internal.CharsetDetector
 import com.youmy.tagger.internal.ImageSniffer
 import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
-import java.nio.charset.Charset
 
 internal data class Id3v2ParseResult(
     val tagData: AudioTagData,
@@ -206,7 +204,6 @@ internal object Id3v2Parser {
         private var mbTrackId: String? = null
         private var mbReleaseId: String? = null
         private var mbReleaseGroupId: String? = null
-        private var fallbackWarnedCharsets = linkedSetOf<String>()
 
         fun consumeFrame(majorVersion: Int, frameId: String, bytes: ByteArray) {
             when (frameId) {
@@ -398,12 +395,6 @@ internal object Id3v2Parser {
             }
         }
 
-        private fun recordFallbackWarning(charsetName: String?) {
-            if (charsetName != null && fallbackWarnedCharsets.add(charsetName)) {
-                warnings += TagWarning("ENCODING_FALLBACK", "Decoded ID3v2 Latin-1 text using fallback charset $charsetName")
-            }
-        }
-
         private fun decodeTextValues(bytes: ByteArray): List<String> {
             if (bytes.size < 2) return emptyList()
             val encoding = bytes[0].toInt() and 0xFF
@@ -414,19 +405,11 @@ internal object Id3v2Parser {
         private fun decodeSegment(seg: ByteArray, encoding: Int): String {
             if (seg.isEmpty()) return ""
             return when (encoding) {
-                0 -> {
-                    val decoded = CharsetDetector.decodeLatin1Smart(seg, fallbackCharsets = options.fallbackCharsets)
-                    recordFallbackWarning(decoded.usedFallbackCharset)
-                    decoded.text
-                }
+                0 -> TagParsingUtils.decodeText(seg, charset = Charsets.ISO_8859_1)
                 1 -> decodeUtf16WithBom(seg)
-                2 -> CharsetDetector.decodeWithCharset(seg, 0, seg.size, Charsets.UTF_16BE)
-                3 -> CharsetDetector.decodeWithCharset(seg, 0, seg.size, Charsets.UTF_8)
-                else -> {
-                    val decoded = CharsetDetector.decodeLatin1Smart(seg, fallbackCharsets = options.fallbackCharsets)
-                    recordFallbackWarning(decoded.usedFallbackCharset)
-                    decoded.text
-                }
+                2 -> TagParsingUtils.decodeText(seg, charset = Charsets.UTF_16BE)
+                3 -> TagParsingUtils.decodeText(seg, charset = Charsets.UTF_8)
+                else -> TagParsingUtils.decodeText(seg, charset = Charsets.ISO_8859_1)
             }
         }
 
@@ -435,13 +418,13 @@ internal object Id3v2Parser {
                 val b0 = seg[0].toInt() and 0xFF
                 val b1 = seg[1].toInt() and 0xFF
                 if (b0 == 0xFF && b1 == 0xFE) {
-                    return CharsetDetector.decodeWithCharset(seg, 2, seg.size - 2, Charsets.UTF_16LE)
+                    return TagParsingUtils.decodeText(seg, 2, seg.size - 2, Charsets.UTF_16LE)
                 }
                 if (b0 == 0xFE && b1 == 0xFF) {
-                    return CharsetDetector.decodeWithCharset(seg, 2, seg.size - 2, Charsets.UTF_16BE)
+                    return TagParsingUtils.decodeText(seg, 2, seg.size - 2, Charsets.UTF_16BE)
                 }
             }
-            return CharsetDetector.decodeWithCharset(seg, 0, seg.size, Charset.forName("UTF-16LE"))
+            return TagParsingUtils.decodeText(seg, charset = Charsets.UTF_16LE)
         }
 
         private fun findNullTerminator(bytes: ByteArray, start: Int, end: Int, encoding: Int): Int {

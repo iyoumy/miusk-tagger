@@ -17,10 +17,10 @@ miusk-tagger/
     ├── AudioTagger.kt                   # MiuskTagger 统一入口与 AudioFormatReader SPI
     ├── AudioFormat.kt                   # ContainerFormat 与 AudioCodec 定义
     ├── AudioMetadata.kt                 # 音频属性、标签、封面、歌词、告警模型
-    ├── ReadOptions.kt                   # 读取开关、封面大小上限与回退字符集配置
+    ├── ReadOptions.kt                   # 读取开关与封面大小上限配置
     ├── TagWriteContract.kt              # 第二阶段标签写回契约
     ├── format/                          # 格式解析器：Id3v2Parser / Mp3 / Flac / Ogg / Mp4 / Wav / Dsf
-    └── internal/                        # 底层工具：ChannelReader / CharsetDetector / ImageSniffer / VorbisCommentMapper 等
+    └── internal/                        # 底层工具：ChannelReader / ImageSniffer / TagParsingUtils / VorbisCommentMapper 等
 ```
 
 ## 构建与校验命令
@@ -42,7 +42,7 @@ bash ./gradlew -p miusk-tagger compileKotlin --no-daemon    # 独立模式编译
    文件内读出的任意长度、偏移、帧数都不可信，必须先对照剩余字节和上限做校验。封面尺寸受 `ReadOptions.maxPictureBytes` 限制。遇到损坏帧或截断块时写入 `TagWarning` 并降级跳过，不得抛 OOM 或陷入死循环。
 4. **格式探测与复用规则**
    - `DefaultAudioTagger` 优先读文件头 32 字节匹配 Magic-byte，匹配不到再按扩展名回退。`Mp3Reader` 必须排在最后，避免裸帧同步误判其他格式。
-   - ID3v1 和 ID3v2 Latin-1 文本统一走 `CharsetDetector.decodeLatin1Smart`，先尝试严格 UTF-8，再按评分回退 `GB18030`、`Big5`、`Shift_JIS`。
+   - ID3v1、ID3v2 与 WAV RIFF INFO 文本统一走 `TagParsingUtils.decodeText`，按协议声明的字符集直接解码（不做非标准旧编码猜测回退）。
    - FLAC 与 Ogg 共用 `VorbisCommentMapper` 和 `FlacPictureBlockParser`；MP3、WAV、DSF 共用 `Id3v2Parser`。不要复制粘贴解析逻辑。
 5. **只读与写回边界**
    当前阶段只实现读取能力。后续实现 `AudioMetadataWriter` 时必须沿用 `TagWriteContract.kt` 的契约，并采用临时文件写入、回读校验、原子替换的流程，严禁直接原地覆盖音频文件。

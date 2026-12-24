@@ -96,4 +96,34 @@ class TagParsingUtilsTest {
         assertNull(TagParsingUtils.parseId3v1Genre(192))
         assertNull(TagParsingUtils.parseId3v1Genre(255))
     }
+
+    @Test
+    fun `decodeText trims trailing nulls and guards slice bounds across charsets`() {
+        assertEquals("", TagParsingUtils.decodeText(ByteArray(0)))
+        assertEquals("", TagParsingUtils.decodeText(byteArrayOf(0, 0, 0)))
+
+        val padded = byteArrayOf('H'.code.toByte(), 'i'.code.toByte(), 0, 0, 0)
+        assertEquals("Hi", TagParsingUtils.decodeText(padded))
+        assertEquals("i", TagParsingUtils.decodeText(padded, offset = 1, length = Int.MAX_VALUE))
+        assertEquals("", TagParsingUtils.decodeText(padded, offset = -1, length = 2))
+        assertEquals("", TagParsingUtils.decodeText(padded, offset = 10, length = 2))
+        assertEquals("", TagParsingUtils.decodeText(padded, offset = 0, length = 0))
+
+        val latin1 = "Café Résumé".toByteArray(Charsets.ISO_8859_1)
+        assertEquals("Café Résumé", TagParsingUtils.decodeText(latin1, charset = Charsets.ISO_8859_1))
+
+        val utf16LeRaw = "日本語".toByteArray(Charsets.UTF_16LE) + byteArrayOf(0, 0, 0, 0)
+        assertEquals("日本語", TagParsingUtils.decodeText(utf16LeRaw, charset = Charsets.UTF_16LE))
+        assertEquals("", TagParsingUtils.decodeText(byteArrayOf(0, 0), charset = Charsets.UTF_8))
+
+        val utf16LeAscii = "DiscA".toByteArray(Charsets.UTF_16LE)
+        assertEquals("DiscA", TagParsingUtils.decodeText(utf16LeAscii, charset = Charsets.UTF_16LE))
+        assertEquals("DiscA", TagParsingUtils.decodeText(utf16LeAscii + byteArrayOf(0, 0), charset = Charsets.UTF_16LE))
+        assertEquals("DiscA", TagParsingUtils.decodeText(utf16LeAscii + byteArrayOf(0), charset = Charsets.UTF_16LE))
+
+        val utf16BeAscii = "DiscA".toByteArray(Charsets.UTF_16BE)
+        assertEquals("DiscA", TagParsingUtils.decodeText(utf16BeAscii, charset = Charsets.UTF_16BE))
+        assertEquals("", TagParsingUtils.decodeText(byteArrayOf(0, 0, 0, 0), charset = Charsets.UTF_16LE))
+        assertEquals("", TagParsingUtils.decodeText(byteArrayOf(0), charset = Charsets.UTF_16BE))
+    }
 }

@@ -99,8 +99,7 @@ class Id3v2ParserTest {
     }
 
     @Test
-    fun `ID3v2_3 handles all text encodings GB18030 fallback deduplication ext header unsync and TDAT`() {
-        val gb = Charset.forName("GB18030")
+    fun `ID3v2_3 handles all text encodings ext header unsync and TDAT`() {
         // Extended header in v2.3: 4-byte size (6) + 2 bytes flags + 4 bytes padding size
         val extHeader = ByteBuilder().writeUInt32BE(6).writeZeros(6).toByteArray()
 
@@ -118,8 +117,8 @@ class Id3v2ParserTest {
             extendedHeader = extHeader,
             applyGlobalUnsync = true,
             frames = listOf(
-                textFrame(3, "TIT2", 0, "夜曲", charset = gb),
-                textFrame(3, "TALB", 0, "十一月的萧邦", charset = gb), // second GB18030 frame shouldn't duplicate warning
+                textFrame(3, "TIT2", 0, "Café", charset = Charsets.ISO_8859_1),
+                textFrame(3, "TALB", 0, "Champs-Élysées", charset = Charsets.ISO_8859_1),
                 textFrame(3, "TPE1", 1, "周杰伦", charset = Charsets.UTF_16LE),
                 textFrame(3, "TPE2", 1, "周杰伦专辑", charset = Charsets.UTF_16BE),
                 textFrame(3, "TSOT", 2, "Ye Qu", charset = Charsets.UTF_16BE),
@@ -142,8 +141,8 @@ class Id3v2ParserTest {
         val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
         assertNotNull(res)
         val t = res.tagData
-        assertEquals("夜曲", t.title)
-        assertEquals("十一月的萧邦", t.album)
+        assertEquals("Café", t.title)
+        assertEquals("Champs-Élysées", t.album)
         assertEquals(listOf("周杰伦"), t.artists)
         assertEquals(listOf("周杰伦专辑"), t.albumArtists)
         assertEquals("Ye Qu", t.sortTitle)
@@ -153,7 +152,7 @@ class Id3v2ParserTest {
         assertEquals(2024, t.year)
         assertNull(t.grouping) // compressed frame skipped
         assertEquals("OK", t.comment)
-        assertEquals(1, res.warnings.count { it.code == "ENCODING_FALLBACK" })
+        assertTrue(res.warnings.isEmpty())
     }
 
     @Test

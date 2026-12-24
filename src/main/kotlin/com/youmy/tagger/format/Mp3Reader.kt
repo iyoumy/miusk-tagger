@@ -9,7 +9,6 @@ import com.youmy.tagger.ContainerFormat
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
-import com.youmy.tagger.internal.CharsetDetector
 import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
 
@@ -49,7 +48,7 @@ internal object Mp3Reader : AudioFormatReader {
             val tail = ChannelReader.readAt(channel, fileSize - 128L, 128)
             if (tail.size == 128 && ChannelReader.matchesAscii(tail, 0, "TAG")) {
                 audioEnd = fileSize - 128L
-                tags = mergeId3v1Fallback(tags, tail, options, warnings)
+                tags = mergeId3v1Fallback(tags, tail)
             }
         }
 
@@ -60,17 +59,11 @@ internal object Mp3Reader : AudioFormatReader {
     private fun mergeId3v1Fallback(
         base: AudioTagData,
         tail: ByteArray,
-        options: ReadOptions,
-        warnings: MutableList<TagWarning>,
     ): AudioTagData {
-        var usedCharset: String? = null
-        fun decodeField(offset: Int, length: Int): String? {
-            val decoded = CharsetDetector.decodeLatin1Smart(tail, offset, length, options.fallbackCharsets)
-            if (decoded.usedFallbackCharset != null && usedCharset == null) {
-                usedCharset = decoded.usedFallbackCharset
-            }
-            return decoded.text.trim().takeIf { it.isNotEmpty() }
-        }
+        fun decodeField(offset: Int, length: Int): String? =
+            TagParsingUtils.decodeText(tail, offset, length, Charsets.ISO_8859_1)
+                .trim()
+                .takeIf { it.isNotEmpty() }
 
         val v1Title = decodeField(3, 30)
         val v1Artist = decodeField(33, 30)
@@ -80,10 +73,6 @@ internal object Mp3Reader : AudioFormatReader {
         val v1Comment = decodeField(97, if (isV11) 28 else 30)
         val v1Track = if (isV11) (tail[126].toInt() and 0xFF) else null
         val v1Genre = TagParsingUtils.parseId3v1Genre(tail[127].toInt() and 0xFF)
-
-        if (usedCharset != null && base.title == null && v1Title != null) {
-            warnings += TagWarning("ENCODING_FALLBACK", "Decoded ID3v1 text using fallback charset $usedCharset")
-        }
 
         return base.copy(
             title = base.title ?: v1Title,

@@ -1,5 +1,7 @@
 package com.youmy.tagger.internal
 
+import java.nio.charset.Charset
+
 internal object TagParsingUtils {
     private val YEAR_REGEX = Regex("""\b(1\d{3}|20\d{2}|21\d{2})\b""")
     private val LRC_TIMESTAMP_REGEX = Regex("""\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]""")
@@ -88,4 +90,40 @@ internal object TagParsingUtils {
 
     fun parseId3v1Genre(code: Int): String? =
         ID3V1_GENRES.getOrNull(code)
+
+    fun decodeText(
+        bytes: ByteArray,
+        offset: Int = 0,
+        length: Int = bytes.size - offset,
+        charset: Charset = Charsets.ISO_8859_1,
+    ): String {
+        if (offset < 0 || offset >= bytes.size || length <= 0) return ""
+        val clampedLength = minOf(length, bytes.size - offset)
+        val trimmedLen = if (charset.name().startsWith("UTF-16", ignoreCase = true)) {
+            trimTrailingUtf16Nulls(bytes, offset, clampedLength)
+        } else {
+            trimTrailingNulls(bytes, offset, clampedLength)
+        }
+        if (trimmedLen <= 0) return ""
+        return String(bytes, offset, trimmedLen, charset)
+    }
+
+    private fun trimTrailingNulls(bytes: ByteArray, offset: Int, length: Int): Int {
+        var end = offset + length
+        while (end > offset && bytes[end - 1].toInt() == 0) {
+            end--
+        }
+        return end - offset
+    }
+
+    private fun trimTrailingUtf16Nulls(bytes: ByteArray, offset: Int, length: Int): Int {
+        var end = offset + length
+        if (((end - offset) and 1) == 1 && end > offset && bytes[end - 1].toInt() == 0) {
+            end--
+        }
+        while (end - offset >= 2 && bytes[end - 1].toInt() == 0 && bytes[end - 2].toInt() == 0) {
+            end -= 2
+        }
+        return end - offset
+    }
 }

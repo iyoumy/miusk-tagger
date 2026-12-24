@@ -9,7 +9,6 @@ import com.youmy.tagger.testutil.buildId3v2Frame
 import com.youmy.tagger.testutil.buildId3v2Tag
 import com.youmy.tagger.testutil.buildMpegFrame
 import com.youmy.tagger.testutil.withTempChannel
-import java.nio.charset.Charset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -138,7 +137,7 @@ class Mp3ReaderTest {
     }
 
     @Test
-    fun `merges ID3v1 and ID3v1_1 with ID3v2 precedence excludes tail from CBR duration and handles GB18030`() {
+    fun `merges ID3v1 and ID3v1_1 with ID3v2 precedence and excludes tail from CBR duration`() {
         val id3v2 = buildId3v2Tag(
             majorVersion = 3,
             frames = listOf(
@@ -167,20 +166,20 @@ class Mp3ReaderTest {
         // ID3v1 128-byte tail excluded from CBR duration calculation
         assertEquals((audio.size.toLong() * 8L) / 128L, res.properties.durationMs)
 
-        // ID3v1.0 (no track number, 30-char comment) + GB18030 fallback warning
-        val v10Gb = buildId3v1Tail(
-            title = "中文歌名",
-            artist = "中文歌手",
+        // ID3v1.0 (no track number, 30-char comment) with ISO-8859-1 accented text
+        val v10Latin1 = buildId3v1Tail(
+            title = "Café",
+            artist = "Björk",
             comment = "123456789012345678901234567890",
             track = null,
-            charset = Charset.forName("GB18030"),
+            charset = Charsets.ISO_8859_1,
         )
-        val rGb = withTempChannel(audio + v10Gb) { ch, size -> Mp3Reader.read(ch, size, ReadOptions()) }
-        assertEquals("中文歌名", rGb.tags.title)
-        assertEquals(listOf("中文歌手"), rGb.tags.artists)
-        assertEquals("123456789012345678901234567890", rGb.tags.comment)
-        assertNull(rGb.tags.trackNumber)
-        assertEquals(listOf("ENCODING_FALLBACK"), rGb.warnings.map { it.code })
+        val rLatin1 = withTempChannel(audio + v10Latin1) { ch, size -> Mp3Reader.read(ch, size, ReadOptions()) }
+        assertEquals("Café", rLatin1.tags.title)
+        assertEquals(listOf("Björk"), rLatin1.tags.artists)
+        assertEquals("123456789012345678901234567890", rLatin1.tags.comment)
+        assertNull(rLatin1.tags.trackNumber)
+        assertTrue(rLatin1.warnings.isEmpty())
     }
 
     @Test

@@ -10,7 +10,6 @@ import com.youmy.tagger.testutil.buildId3v2Tag
 import com.youmy.tagger.testutil.buildWavChunk
 import com.youmy.tagger.testutil.buildWavFile
 import com.youmy.tagger.testutil.withTempChannel
-import java.nio.charset.Charset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,13 +38,12 @@ class WavAndDsfReaderTest {
     // -----------------------------------------------------------------------
 
     @Test
-    fun `WAV parses PCM properties word-aligned odd chunks LIST INFO GB18030 and ID3 precedence`() {
-        val gb = Charset.forName("GB18030")
+    fun `WAV parses PCM properties word-aligned odd chunks LIST INFO and ID3 precedence`() {
         val infoBody = ByteBuilder().apply {
             writeAscii("INFO")
             // Odd-length subchunk values (with null terminator / padding)
             writeBytes(buildWavChunk("INAM", "INFO Title".toByteArray(Charsets.ISO_8859_1))) // 10B
-            writeBytes(buildWavChunk("IART", "中文歌手".toByteArray(gb) + byteArrayOf(0))) // 9B -> padded!
+            writeBytes(buildWavChunk("IART", "Björk".toByteArray(Charsets.UTF_8) + byteArrayOf(0))) // 7B -> padded!
             writeBytes(buildWavChunk("IPRD", "INFO Album".toByteArray(Charsets.ISO_8859_1)))
             writeBytes(buildWavChunk("IGNR", "Jazz!".toByteArray(Charsets.ISO_8859_1))) // 5B -> padded!
             writeBytes(buildWavChunk("ICRD", "2023-06".toByteArray(Charsets.ISO_8859_1)))
@@ -87,7 +85,7 @@ class WavAndDsfReaderTest {
 
         // ID3 overrides title; LIST/INFO fills remaining fields
         assertEquals("ID3 Title", res.tags.title)
-        assertEquals(listOf("中文歌手"), res.tags.artists)
+        assertEquals(listOf("Björk"), res.tags.artists)
         assertEquals("INFO Album", res.tags.album)
         assertEquals(listOf("Jazz!"), res.tags.genres)
         assertEquals("2023-06", res.tags.releaseDate)

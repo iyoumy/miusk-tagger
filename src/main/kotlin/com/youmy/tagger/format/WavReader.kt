@@ -9,7 +9,6 @@ import com.youmy.tagger.ContainerFormat
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
-import com.youmy.tagger.internal.CharsetDetector
 import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
 
@@ -71,7 +70,7 @@ internal object WavReader : AudioFormatReader {
                 "LIST" -> if (chunkSize >= 4L) {
                     val listType = ChannelReader.readAt(channel, dataStart, 4)
                     if (ChannelReader.matchesAscii(listType, 0, "INFO")) {
-                        parseListInfo(channel, dataStart + 4L, chunkEnd, options, infoMap)
+                        parseListInfo(channel, dataStart + 4L, chunkEnd, infoMap)
                     }
                 }
             }
@@ -120,7 +119,6 @@ internal object WavReader : AudioFormatReader {
         channel: FileChannel,
         start: Long,
         end: Long,
-        options: ReadOptions,
         out: MutableMap<String, String>,
     ) {
         var pos = start
@@ -134,8 +132,7 @@ internal object WavReader : AudioFormatReader {
             if (size < 0L || valueEnd > end) break
             if (size in 1L..65536L) {
                 val bytes = ChannelReader.readAt(channel, valueStart, size.toInt())
-                val decoded = CharsetDetector.decodeLatin1Smart(bytes, fallbackCharsets = options.fallbackCharsets)
-                    .text.trim()
+                val decoded = TagParsingUtils.decodeText(bytes, charset = Charsets.UTF_8).trim()
                 if (decoded.isNotEmpty()) out[key] = decoded
             }
             pos = valueEnd + (size and 1L)
