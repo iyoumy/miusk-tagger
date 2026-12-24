@@ -8,6 +8,7 @@ import com.youmy.tagger.ContainerFormat
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
+import com.youmy.tagger.internal.TagParsingUtils
 import com.youmy.tagger.internal.VorbisCommentMapper
 import java.io.ByteArrayOutputStream
 import java.nio.channels.FileChannel
@@ -33,7 +34,7 @@ internal object OggReader : AudioFormatReader {
         var pos = 0L
         var pagesRead = 0
         var streamSerial: Long? = null
-        var firstGranule: Long? = null
+        var packetOversized = false
 
         // Reassemble the first two logical packets (ID header + comment header).
         while (packets.size < 2 && pos + 27L <= fileSize && pagesRead < MAX_HEADER_PAGES) {
@@ -42,39 +43,45 @@ internal object OggReader : AudioFormatReader {
             pagesRead++
 
             val serial = ChannelReader.readUInt32LE(pageHeader, 14)
-            if (streamSerial == null) {
-                streamSerial = serial
-            } else if (serial != streamSerial) {
-                break
-            }
-
-            val pageGranule = ChannelReader.readInt64LE(pageHeader, 6)
-            if (firstGranule == null && pageGranule >= 0L) {
-                firstGranule = pageGranule
-            }
-
             val segmentCount = ChannelReader.readUInt8(pageHeader, 26)
             val segTable = ChannelReader.readAt(channel, pos + 27L, segmentCount)
             if (segTable.size < segmentCount) break
 
-            var dataPos = pos + 27L + segmentCount.toLong()
+            val dataPos = pos + 27L + segmentCount.toLong()
+            val pageBodyLen = segTable.sumOf { it.toInt() and 0xFF }
+            if (streamSerial == null) {
+                streamSerial = serial
+            } else if (serial != streamSerial) {
+                pos = dataPos + pageBodyLen.toLong()
+                continue
+            }
+
+            val available = (fileSize - dataPos).coerceAtLeast(0L)
+            val readLen = minOf(pageBodyLen.toLong(), available).toInt()
+            val pageBody = ChannelReader.readAt(channel, dataPos, readLen)
+            var bodyOffset = 0
             for (segLenByte in segTable) {
                 val segLen = segLenByte.toInt() and 0xFF
-                if (dataPos + segLen > fileSize) break
-                if (currentPacket.size() + segLen <= MAX_HEADER_PACKET_BYTES) {
-                    val segBytes = ChannelReader.readAt(channel, dataPos, segLen)
-                    currentPacket.write(segBytes)
-                } else if (currentPacket.size() <= MAX_HEADER_PACKET_BYTES) {
-                    warnings += TagWarning("OGG_PACKET_TOO_LARGE", "Ogg header packet exceeded $MAX_HEADER_PACKET_BYTES bytes")
+                if (segLen > pageBody.size - bodyOffset) break
+                if (!packetOversized) {
+                    if (segLen <= MAX_HEADER_PACKET_BYTES - currentPacket.size()) {
+                        currentPacket.write(pageBody, bodyOffset, segLen)
+                    } else {
+                        packetOversized = true
+                        warnings += TagWarning("OGG_PACKET_TOO_LARGE", "Ogg header packet exceeded $MAX_HEADER_PACKET_BYTES bytes")
+                    }
                 }
-                dataPos += segLen.toLong()
+                bodyOffset += segLen
                 if (segLen < 255) {
-                    packets += currentPacket.toByteArray()
+                    if (!packetOversized) {
+                        packets += currentPacket.toByteArray()
+                    }
                     currentPacket = ByteArrayOutputStream()
+                    packetOversized = false
                     if (packets.size >= 2) break
                 }
             }
-            pos = dataPos
+            pos = dataPos + bodyOffset.toLong()
         }
 
         val idPacket = packets.getOrNull(0)
@@ -137,11 +144,7 @@ internal object OggReader : AudioFormatReader {
         } else {
             0L
         }
-        val durationMs = if (clockRate > 0L && totalSamples > 0L) {
-            (totalSamples * 1000L) / clockRate
-        } else {
-            0L
-        }
+        val durationMs = TagParsingUtils.samplesToDurationMs(totalSamples, clockRate)
         val bitrateKbps = if (durationMs > 0L) {
             ((fileSize * 8L) / durationMs).toInt()
         } else {

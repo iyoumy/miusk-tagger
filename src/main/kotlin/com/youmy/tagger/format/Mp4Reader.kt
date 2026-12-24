@@ -25,6 +25,7 @@ internal object Mp4Reader : AudioFormatReader {
     override val supportedExtensions: Set<String> = ContainerFormat.MP4.extensions
 
     private const val MAX_METADATA_BOX_BYTES = 32 * 1024 * 1024
+    private const val MAX_BOXES_PER_CONTAINER = 10_000
 
     override fun matchesMagic(header: ByteArray): Boolean =
         header.size >= 12 && ChannelReader.matchesAscii(header, 4, "ftyp")
@@ -169,7 +170,7 @@ internal object Mp4Reader : AudioFormatReader {
     private fun listBoxes(channel: FileChannel, start: Long, end: Long): List<Box> {
         val boxes = mutableListOf<Box>()
         var pos = start
-        while (pos + 8L <= end) {
+        while (pos + 8L <= end && boxes.size < MAX_BOXES_PER_CONTAINER) {
             val hdr = ChannelReader.readAt(channel, pos, 8)
             if (hdr.size < 8) break
             val size32 = ChannelReader.readUInt32BE(hdr, 0)
@@ -226,16 +227,7 @@ internal object Mp4Reader : AudioFormatReader {
             }
             else -> return 0L
         }
-        if (timeScale <= 0L || duration <= 0L) return 0L
-        val wholeSeconds = duration / timeScale
-        val remainderMs = ((duration % timeScale) * 1000L) / timeScale
-        val maxWholeSeconds = Long.MAX_VALUE / 1000L
-        if (wholeSeconds > maxWholeSeconds ||
-            (wholeSeconds == maxWholeSeconds && remainderMs > Long.MAX_VALUE - maxWholeSeconds * 1000L)
-        ) {
-            return Long.MAX_VALUE
-        }
-        return wholeSeconds * 1000L + remainderMs
+        return TagParsingUtils.samplesToDurationMs(duration, timeScale)
     }
 
     private data class AlacInfo(

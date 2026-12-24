@@ -35,6 +35,19 @@ internal object TagParsingUtils {
         "Audio Theatre", "Neue Deutsche Welle", "Podcast", "Indie-Rock", "G-Funk", "Dubstep", "Garage Rock", "Psybient",
     )
 
+    fun samplesToDurationMs(samples: Long, rate: Long): Long {
+        if (samples <= 0L || rate <= 0L) return 0L
+        val wholeSeconds = samples / rate
+        val remainderMs = ((samples % rate) * 1000L) / rate
+        val maxWholeSeconds = Long.MAX_VALUE / 1000L
+        if (wholeSeconds > maxWholeSeconds ||
+            (wholeSeconds == maxWholeSeconds && remainderMs > Long.MAX_VALUE - maxWholeSeconds * 1000L)
+        ) {
+            return Long.MAX_VALUE
+        }
+        return wholeSeconds * 1000L + remainderMs
+    }
+
     fun parseFraction(raw: String?): Pair<Int?, Int?> {
         val cleaned = raw?.trim().orEmpty()
         if (cleaned.isEmpty()) return null to null

@@ -9,6 +9,7 @@ import com.youmy.tagger.ContainerFormat
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
+import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
 
 internal object DsfReader : AudioFormatReader {
@@ -36,7 +37,7 @@ internal object DsfReader : AudioFormatReader {
         var bitDepth: Int? = null
         var sampleCount = 0L
 
-        if (dsdChunkSize >= 28L && dsdChunkSize + 52L <= fileSize) {
+        if (dsdChunkSize >= 28L && fileSize >= 52L && dsdChunkSize <= fileSize - 52L) {
             val fmt = ChannelReader.readAt(channel, dsdChunkSize, 52)
             if (fmt.size >= 52 && ChannelReader.matchesAscii(fmt, 0, "fmt ")) {
                 channels = ChannelReader.readUInt32LE(fmt, 24).toInt().takeIf { it > 0 }
@@ -46,8 +47,8 @@ internal object DsfReader : AudioFormatReader {
             }
         }
 
-        val durationMs = if (sampleRate != null && sampleCount > 0L) {
-            (sampleCount * 1000L) / sampleRate.toLong()
+        val durationMs = if (sampleRate != null) {
+            TagParsingUtils.samplesToDurationMs(sampleCount, sampleRate.toLong())
         } else {
             0L
         }

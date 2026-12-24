@@ -10,6 +10,7 @@ import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
 import com.youmy.tagger.internal.FlacPictureBlockParser
+import com.youmy.tagger.internal.TagParsingUtils
 import com.youmy.tagger.internal.VorbisCommentMapper
 import java.nio.channels.FileChannel
 
@@ -20,6 +21,7 @@ internal object FlacReader : AudioFormatReader {
     private const val BLOCK_VORBIS_COMMENT = 4
     private const val BLOCK_PICTURE = 6
     private const val MAX_VORBIS_BLOCK_BYTES = 16 * 1024 * 1024
+    private const val MAX_METADATA_BLOCKS = 4_096
 
     override fun matchesMagic(header: ByteArray): Boolean =
         header.size >= 4 && ChannelReader.matchesAscii(header, 0, "fLaC")
@@ -35,8 +37,7 @@ internal object FlacReader : AudioFormatReader {
         // Skip rare leading ID3v2 tag prepended to FLAC files.
         val probe = ChannelReader.readAt(channel, 0L, 10)
         if (Id3v2Parser.hasHeader(probe)) {
-            val tagSize = ChannelReader.readSyncSafeInt32(probe, 6)
-            pos = 10L + tagSize.toLong()
+            pos = Id3v2Parser.totalTagSize(probe)
         }
 
         val magic = ChannelReader.readAt(channel, pos, 4)
@@ -52,8 +53,13 @@ internal object FlacReader : AudioFormatReader {
         val comments = linkedMapOf<String, MutableList<String>>()
         val pictures = mutableListOf<EmbeddedPicture>()
         var metadataEnd = pos
+        var blocksRead = 0
 
         while (pos + 4L <= fileSize) {
+            if (++blocksRead > MAX_METADATA_BLOCKS) {
+                warnings += TagWarning("FLAC_TOO_MANY_BLOCKS", "FLAC metadata block count exceeded $MAX_METADATA_BLOCKS")
+                break
+            }
             val hdr = ChannelReader.readAt(channel, pos, 4)
             if (hdr.size < 4) break
             val isLast = (hdr[0].toInt() and 0x80) != 0
@@ -108,8 +114,8 @@ internal object FlacReader : AudioFormatReader {
             if (isLast) break
         }
 
-        val durationMs = if (sampleRate != null && sampleRate > 0 && totalSamples > 0L) {
-            (totalSamples * 1000L) / sampleRate.toLong()
+        val durationMs = if (sampleRate != null) {
+            TagParsingUtils.samplesToDurationMs(totalSamples, sampleRate.toLong())
         } else {
             0L
         }

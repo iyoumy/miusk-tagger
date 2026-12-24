@@ -481,5 +481,31 @@ class Id3v2ParserTest {
             assertEquals("Safe Title", res.tagData.title)
             assertEquals(listOf("ID3V2_FRAME_TRUNCATED"), res.warnings.map { it.code })
         }
+
+        // ID3v2.4 footer (flags=0x10) adds 10 bytes to totalSize, and grouping identity byte is stripped
+        run {
+            val groupedPayload = ByteBuilder().writeUInt8(0x42).writeUInt8(3).writeUtf8("Grouped V24").toByteArray()
+            val groupedFrame = buildId3v2Frame(4, "TIT2", groupedPayload, flags2 = 0x40)
+            val body = buildId3v2Tag(majorVersion = 4, flags = 0x10, frames = listOf(groupedFrame))
+            val footer = body.copyOf(10).also {
+                it[0] = '3'.code.toByte()
+                it[1] = 'D'.code.toByte()
+                it[2] = 'I'.code.toByte()
+            }
+            val res = withTempChannel(body + footer) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+            assertNotNull(res)
+            assertEquals((body.size + footer.size).toLong(), res.totalSize)
+            assertEquals("Grouped V24", res.tagData.title)
+        }
+
+        // ID3v2.3 grouping identity (bit 5 = 0x20) strips 1 byte before text encoding
+        run {
+            val groupedPayload = ByteBuilder().writeUInt8(0x11).writeUInt8(0).writeAscii("Grouped V23").toByteArray()
+            val groupedFrame = buildId3v2Frame(3, "TIT2", groupedPayload, flags2 = 0x20)
+            val tag = buildId3v2Tag(majorVersion = 3, frames = listOf(groupedFrame))
+            val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+            assertNotNull(res)
+            assertEquals("Grouped V23", res.tagData.title)
+        }
     }
 }

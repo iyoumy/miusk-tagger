@@ -35,6 +35,14 @@ internal object Id3v2Parser {
             (header[8].toInt() and 0x80) == 0 &&
             (header[9].toInt() and 0x80) == 0
 
+    fun totalTagSize(header: ByteArray): Long {
+        val majorVersion = header[3].toInt() and 0xFF
+        val flags = header[5].toInt() and 0xFF
+        val tagSize = ChannelReader.readSyncSafeInt32(header, 6).toLong()
+        val footerSize = if (majorVersion == 4 && (flags and 0x10) != 0) 10L else 0L
+        return 10L + tagSize + footerSize
+    }
+
     fun parseAt(
         channel: FileChannel,
         offset: Long,
@@ -48,7 +56,7 @@ internal object Id3v2Parser {
         val majorVersion = header[3].toInt() and 0xFF
         val flags = header[5].toInt() and 0xFF
         val tagSize = ChannelReader.readSyncSafeInt32(header, 6)
-        val totalSize = 10L + tagSize.toLong()
+        val totalSize = totalTagSize(header)
         val warnings = mutableListOf<TagWarning>()
 
         if (tagSize <= 0) {
@@ -128,12 +136,19 @@ internal object Id3v2Parser {
                 if (globalUnsync || (frameFlags2 and 0x02) != 0) {
                     frameBytes = removeUnsynchronisation(frameBytes)
                 }
+                // Grouping identity (bit 6) prepends 1 byte before DLI (bit 0).
+                if ((frameFlags2 and 0x40) != 0 && frameBytes.isNotEmpty()) {
+                    frameBytes = frameBytes.copyOfRange(1, frameBytes.size)
+                }
                 // Data length indicator (bit 0) prepends a 4-byte syncsafe integer.
                 if ((frameFlags2 and 0x01) != 0 && frameBytes.size >= 4) {
                     frameBytes = frameBytes.copyOfRange(4, frameBytes.size)
                 }
             } else if (majorVersion == 3) {
                 if ((frameFlags2 and 0xC0) != 0) continue
+                if ((frameFlags2 and 0x20) != 0 && frameBytes.isNotEmpty()) {
+                    frameBytes = frameBytes.copyOfRange(1, frameBytes.size)
+                }
             }
 
             builder.consumeFrame(majorVersion, frameId, frameBytes)

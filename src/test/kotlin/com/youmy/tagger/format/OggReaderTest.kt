@@ -172,4 +172,23 @@ class OggReaderTest {
             withTempChannel(speexStream) { ch, size -> OggReader.read(ch, size, ReadOptions()) }
         }
     }
+
+    @Test
+    fun `skips interleaved foreign serial pages while reassembling header packets`() {
+        val idPkt = vorbisIdPacket(channels = 2, sampleRate = 44100)
+        val foreignPkt = ByteBuilder().writeAscii("OTHER").writeZeros(10).toByteArray()
+        val commentBody = buildVorbisCommentBlock(comments = listOf("TITLE" to "Interleaved"))
+        val commentPkt = ByteBuilder().writeUInt8(3).writeAscii("vorbis").writeBytes(commentBody).toByteArray()
+
+        val stream = ByteBuilder().apply {
+            writeBytes(buildOggPage(headerType = 0x02, granulePosition = 0L, serialNumber = 10L, sequenceNumber = 0L, segmentSizes = lacePacket(idPkt), payload = idPkt))
+            writeBytes(buildOggPage(headerType = 0x02, granulePosition = 0L, serialNumber = 99L, sequenceNumber = 0L, segmentSizes = lacePacket(foreignPkt), payload = foreignPkt))
+            writeBytes(buildOggPage(headerType = 0x04, granulePosition = 44_100L, serialNumber = 10L, sequenceNumber = 1L, segmentSizes = lacePacket(commentPkt), payload = commentPkt))
+        }.toByteArray()
+
+        val res = withTempChannel(stream) { ch, size -> OggReader.read(ch, size, ReadOptions()) }
+        assertTrue(res.warnings.isEmpty())
+        assertEquals("Interleaved", res.tags.title)
+        assertEquals(1_000L, res.properties.durationMs)
+    }
 }

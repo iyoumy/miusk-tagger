@@ -98,6 +98,37 @@ class AudioTaggerDispatchTest {
     }
 
     @Test
+    fun `recognizes FLAC after a leading ID3v2_4 tag with footer`() {
+        val headerAndBody = buildId3v2Tag(
+            majorVersion = 4,
+            flags = 0x10,
+            frames = listOf(
+                buildId3v2Frame(4, "TIT2", ByteBuilder().writeUInt8(3).writeUtf8("Footer ID3").toByteArray()),
+            ),
+        )
+        // ID3v2.4 footer ("3DI" + version + flags + syncsafe size) adds 10 bytes.
+        val footer = headerAndBody.copyOf(10).also {
+            it[0] = '3'.code.toByte()
+            it[1] = 'D'.code.toByte()
+            it[2] = 'I'.code.toByte()
+        }
+        val flac = buildFlacStream(
+            blocks = listOf(
+                0 to buildFlacStreamInfo(48_000, 2, 24, 48_000L),
+                4 to buildVorbisCommentBlock(comments = listOf("TITLE" to "After Footer")),
+            ),
+            leadingId3 = headerAndBody + footer,
+        )
+
+        withTempFile("leading-id3v24-footer.flac", flac) { path ->
+            val result = MiuskTagger.read(path)
+            assertEquals(ContainerFormat.FLAC, result.properties.containerFormat)
+            assertEquals("After Footer", result.tags.title)
+            assertEquals(1_000L, result.properties.durationMs)
+        }
+    }
+
+    @Test
     fun `does not route leading ID3v2 files to readers that do not support leading ID3`() {
         val leadingId3 = buildId3v2Tag(
             majorVersion = 3,

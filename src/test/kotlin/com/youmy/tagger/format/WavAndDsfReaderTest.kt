@@ -185,4 +185,27 @@ class WavAndDsfReaderTest {
             withTempChannel("NOT_DSF_HEADER".toByteArray()) { ch, size -> DsfReader.read(ch, size, ReadOptions()) }
         }
     }
+
+    @Test
+    fun `DSF clamps overflowing sampleCount and rejects overflowing dsdChunkSize`() {
+        val hugeSamples = buildDsfFile(
+            channels = 2,
+            sampleRate = 2_822_400,
+            bitDepth = 1,
+            sampleCount = Long.MAX_VALUE,
+            id3Bytes = null,
+        )
+        val res = withTempChannel(hugeSamples) { ch, size -> DsfReader.read(ch, size, ReadOptions()) }
+        assertTrue(res.properties.durationMs > 0L)
+
+        val evilChunkSize = ByteBuilder()
+            .writeAscii("DSD ")
+            .writeInt64LE(Long.MAX_VALUE)
+            .writeInt64LE(Long.MAX_VALUE)
+            .writeInt64LE(0L)
+            .writeZeros(52)
+            .toByteArray()
+        val rEvil = withTempChannel(evilChunkSize) { ch, size -> DsfReader.read(ch, size, ReadOptions()) }
+        assertEquals(0L, rEvil.properties.durationMs)
+    }
 }

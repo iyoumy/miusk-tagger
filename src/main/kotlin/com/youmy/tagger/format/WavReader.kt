@@ -13,6 +13,8 @@ import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
 
 internal object WavReader : AudioFormatReader {
+    private const val MAX_CHUNKS = 10_000
+
     override val supportedExtensions: Set<String> = ContainerFormat.WAV.extensions
 
     override fun matchesMagic(header: ByteArray): Boolean =
@@ -40,7 +42,9 @@ internal object WavReader : AudioFormatReader {
         var id3Tags: AudioTagData? = null
         val infoMap = linkedMapOf<String, String>()
 
-        while (pos + 8L <= fileSize) {
+        var chunksRead = 0
+        while (pos + 8L <= fileSize && chunksRead < MAX_CHUNKS) {
+            chunksRead++
             val chHdr = ChannelReader.readAt(channel, pos, 8)
             if (chHdr.size < 8) break
             val chunkId = ChannelReader.readAscii(chHdr, 0, 4)
@@ -122,7 +126,9 @@ internal object WavReader : AudioFormatReader {
         out: MutableMap<String, String>,
     ) {
         var pos = start
-        while (pos + 8L <= end) {
+        var itemsRead = 0
+        while (pos + 8L <= end && itemsRead < MAX_CHUNKS) {
+            itemsRead++
             val hdr = ChannelReader.readAt(channel, pos, 8)
             if (hdr.size < 8) break
             val key = ChannelReader.readAscii(hdr, 0, 4)

@@ -78,7 +78,7 @@ class DefaultAudioTagger(
     ): AudioFormatReader? {
         val flacReader = readers.firstOrNull { it === FlacReader } ?: return null
         if (!Id3v2Parser.hasHeader(header)) return null
-        val payloadOffset = 10L + ChannelReader.readSyncSafeInt32(header, 6).toLong()
+        val payloadOffset = Id3v2Parser.totalTagSize(header)
         if (payloadOffset !in 10L until fileSize) return null
         val payloadHeader = ChannelReader.readAt(channel, payloadOffset, minOf(fileSize - payloadOffset, 32L).toInt())
         return flacReader.takeIf { it.matchesMagic(payloadHeader) }
