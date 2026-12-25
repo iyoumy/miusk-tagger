@@ -525,6 +525,22 @@ internal fun buildMpegFrame(
     return frame
 }
 
+/** One ADTS frame (MPEG-4 AAC-LC, no CRC) with a zero-filled payload; [length] includes the 7-byte header. */
+internal fun buildAdtsFrame(
+    length: Int = 300,
+    sampleRateIdx: Int = 3, // 3 -> 48000 Hz
+    channelConfig: Int = 2,
+): ByteArray = ByteBuilder()
+    .writeUInt8(0xFF)
+    .writeUInt8(0xF1)
+    .writeUInt8((1 shl 6) or (sampleRateIdx shl 2) or (channelConfig shr 2))
+    .writeUInt8(((channelConfig and 0x03) shl 6) or (length shr 11))
+    .writeUInt8((length shr 3) and 0xFF)
+    .writeUInt8(((length and 0x07) shl 5) or 0x1F)
+    .writeUInt8(0xFC)
+    .writeZeros(length - 7)
+    .toByteArray()
+
 // ---------------------------------------------------------------------------
 // FLAC Stream Builder
 // ---------------------------------------------------------------------------

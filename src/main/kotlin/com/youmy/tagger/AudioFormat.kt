@@ -6,7 +6,8 @@ enum class ContainerFormat(
 ) {
     MP3(setOf("mp3"), "audio/mpeg"),
     FLAC(setOf("flac"), "audio/flac"),
-    MP4(setOf("m4a", "mp4", "m4b", "m4p", "alac", "aac"), "audio/mp4"),
+    MP4(setOf("m4a", "mp4", "m4b", "m4p", "alac"), "audio/mp4"),
+    ADTS(setOf("aac"), "audio/aac"),
     OGG_VORBIS(setOf("ogg", "oga"), "audio/ogg"),
     OGG_OPUS(setOf("opus"), "audio/ogg; codecs=opus"),
     OGG_FLAC(setOf("oga"), "audio/ogg; codecs=flac"),

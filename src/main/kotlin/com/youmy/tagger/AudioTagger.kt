@@ -1,5 +1,6 @@
 package com.youmy.tagger
 
+import com.youmy.tagger.format.AdtsReader
 import com.youmy.tagger.format.DsfReader
 import com.youmy.tagger.format.FlacReader
 import com.youmy.tagger.format.Id3v2Parser
@@ -76,12 +77,12 @@ class DefaultAudioTagger(
         header: ByteArray,
         fileSize: Long,
     ): AudioFormatReader? {
-        val flacReader = readers.firstOrNull { it === FlacReader } ?: return null
         if (!Id3v2Parser.hasHeader(header)) return null
         val payloadOffset = Id3v2Parser.totalTagSize(header)
         if (payloadOffset !in 10L until fileSize) return null
         val payloadHeader = ChannelReader.readAt(channel, payloadOffset, minOf(fileSize - payloadOffset, 32L).toInt())
-        return flacReader.takeIf { it.matchesMagic(payloadHeader) }
+        // Only these readers know how to skip a leading ID3v2 tag; anything else stays with Mp3Reader.
+        return readers.firstOrNull { (it === FlacReader || it === AdtsReader) && it.matchesMagic(payloadHeader) }
     }
 }
 
@@ -93,6 +94,7 @@ object MiuskTagger : AudioMetadataReader {
             Mp4Reader,
             WavReader,
             DsfReader,
+            AdtsReader,
             Mp3Reader,
         ),
     )
