@@ -94,6 +94,7 @@ internal object Id3v2Parser {
         }
 
         val frameHeaderSize = if (majorVersion == 2) 6 else 10
+        val plainV24Sizes = majorVersion == 4 && usesPlainV24FrameSizes(body, pos)
         val builder = TagBuilder(options, warnings)
 
         while (pos + frameHeaderSize <= body.size) {
@@ -109,7 +110,7 @@ internal object Id3v2Parser {
                 frameSize = ChannelReader.readUInt24BE(body, pos + 3).toLong()
             } else {
                 frameId = ChannelReader.readAscii(body, pos, 4)
-                frameSize = if (majorVersion == 4) {
+                frameSize = if (majorVersion == 4 && !plainV24Sizes) {
                     ChannelReader.readSyncSafeInt32(body, pos + 4).toLong()
                 } else {
                     ChannelReader.readUInt32BE(body, pos + 4)
@@ -120,7 +121,11 @@ internal object Id3v2Parser {
             pos += frameHeaderSize
             if (!isValidFrameId(frameId)) break
             val remaining = (body.size - pos).toLong()
-            if (frameSize <= 0L || frameSize > remaining) {
+            if (frameSize == 0L) {
+                warnings += TagWarning("ID3V2_FRAME_EMPTY", "Frame $frameId has no content and was skipped")
+                continue
+            }
+            if (frameSize > remaining) {
                 warnings += TagWarning("ID3V2_FRAME_TRUNCATED", "Frame $frameId truncated (size=$frameSize)")
                 break
             }
@@ -163,6 +168,35 @@ internal object Id3v2Parser {
 
     private fun isValidFrameId(id: String): Boolean =
         id.isNotEmpty() && id.all { (it in 'A'..'Z') || (it in '0'..'9') }
+
+    private data class FrameWalk(val frames: Int, val reachedEnd: Boolean)
+
+    /**
+     * Old iTunes versions wrote ID3v2.4 frame sizes as plain integers instead of syncsafe ones.
+     * Both readings are walked over the whole tag; plain sizes win only when the syncsafe walk derails.
+     */
+    private fun usesPlainV24FrameSizes(body: ByteArray, start: Int): Boolean {
+        val syncSafe = walkV24Frames(body, start, plainSizes = false)
+        if (syncSafe.reachedEnd) return false
+        val plain = walkV24Frames(body, start, plainSizes = true)
+        return plain.reachedEnd || plain.frames > syncSafe.frames
+    }
+
+    private fun walkV24Frames(body: ByteArray, start: Int, plainSizes: Boolean): FrameWalk {
+        var pos = start
+        var frames = 0
+        while (pos + 10 <= body.size && body[pos].toInt() != 0) {
+            if (!isValidFrameId(ChannelReader.readAscii(body, pos, 4))) return FrameWalk(frames, false)
+            val rawSize = ChannelReader.readUInt32BE(body, pos + 4)
+            if (!plainSizes && (rawSize and 0x80808080L) != 0L) return FrameWalk(frames, false)
+            val size = if (plainSizes) rawSize else ChannelReader.readSyncSafeInt32(body, pos + 4).toLong()
+            if (size > body.size - pos - 10) return FrameWalk(frames, false)
+            frames++
+            pos += 10 + size.toInt()
+        }
+        // Only zero padding may follow the last frame.
+        return FrameWalk(frames, (pos until body.size).all { body[it].toInt() == 0 })
+    }
 
     private fun removeUnsynchronisation(src: ByteArray): ByteArray {
         val out = ByteArray(src.size)

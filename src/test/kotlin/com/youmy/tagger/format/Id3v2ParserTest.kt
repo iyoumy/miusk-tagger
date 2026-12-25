@@ -456,13 +456,22 @@ class Id3v2ParserTest {
             assertTrue(res.warnings.isEmpty())
         }
 
-        // Zero-size frame triggers ID3V2_FRAME_TRUNCATED without infinite loop
-        run {
-            val zeroFrame = buildId3v2Frame(4, "TIT2", ByteArray(0))
-            val tag = buildId3v2Tag(majorVersion = 4, frames = listOf(zeroFrame))
+        // Zero-size frame is skipped with a warning and does not hide the frames behind it
+        for (version in 2..4) {
+            val v22 = version == 2
+            val tag = buildId3v2Tag(
+                majorVersion = version,
+                frames = listOf(
+                    buildId3v2Frame(version, if (v22) "TCM" else "TCOM", ByteArray(0)),
+                    textFrame(version, if (v22) "TP1" else "TPE1", 0, "Kept Artist"),
+                    textFrame(version, if (v22) "TAL" else "TALB", 0, "Kept Album"),
+                ),
+            )
             val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
             assertNotNull(res)
-            assertEquals(listOf("ID3V2_FRAME_TRUNCATED"), res.warnings.map { it.code })
+            assertEquals(listOf("Kept Artist"), res.tagData.artists)
+            assertEquals("Kept Album", res.tagData.album)
+            assertEquals(listOf("ID3V2_FRAME_EMPTY"), res.warnings.map { it.code })
         }
 
         // ID3v2.3 frameSize=0x7FFFFFFF must not overflow pos + frameSize and crash copyOfRange
@@ -507,6 +516,62 @@ class Id3v2ParserTest {
             assertNotNull(res)
             assertEquals("Grouped V23", res.tagData.title)
         }
+    }
+
+    @Test
+    fun `ID3v2_4 tolerates plain integer frame sizes written by old iTunes`() {
+        fun plainFrame(id: String, payload: ByteArray): ByteArray = ByteBuilder()
+            .writeAscii(id)
+            .writeUInt32BE(payload.size)
+            .writeUInt8(0)
+            .writeUInt8(0)
+            .writeBytes(payload)
+            .toByteArray()
+
+        fun text(value: String): ByteArray = ByteBuilder().writeUInt8(3).writeUtf8(value).toByteArray()
+
+        // 200 has its high bit set, 300 (0x012C) is a legal but different syncsafe value.
+        for (length in listOf(200, 300)) {
+            val artist = "A".repeat(length - 1)
+            val picture = ByteBuilder().writeUInt8(0).writeAscii("image/png").writeUInt8(0).writeUInt8(3).writeUInt8(0)
+                .writeBytes(minimalPng(10, 20)).writeZeros(400).writeUInt8(1).toByteArray()
+            for (padding in listOf(0, 64)) {
+                val tag = buildId3v2Tag(
+                    majorVersion = 4,
+                    frames = listOf(
+                        plainFrame("TPE1", text(artist)),
+                        plainFrame("TALB", text("Album")),
+                        plainFrame("APIC", picture),
+                    ),
+                    trailingPadding = padding,
+                )
+                val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+                assertNotNull(res)
+                assertTrue(res.warnings.isEmpty())
+                assertEquals(listOf(artist), res.tagData.artists)
+                assertEquals("Album", res.tagData.album)
+                assertEquals(minimalPng(10, 20).size + 401, res.tagData.pictures.single().data.size)
+            }
+        }
+    }
+
+    @Test
+    fun `ID3v2_4 keeps syncsafe sizes for large frames even when a later frame is truncated`() {
+        val artist = "A".repeat(5_000)
+        val truncated = ByteBuilder().writeAscii("TALB").writeSyncSafe32(500).writeUInt8(0).writeUInt8(0).writeUtf8("Cut").toByteArray()
+        val tag = buildId3v2Tag(
+            majorVersion = 4,
+            frames = listOf(
+                textFrame(4, "TPE1", 3, artist, charset = Charsets.UTF_8),
+                textFrame(4, "TIT2", 3, "Title", charset = Charsets.UTF_8),
+                truncated,
+            ),
+        )
+        val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+        assertNotNull(res)
+        assertEquals(listOf(artist), res.tagData.artists)
+        assertEquals("Title", res.tagData.title)
+        assertEquals(listOf("ID3V2_FRAME_TRUNCATED"), res.warnings.map { it.code })
     }
 
     @Test
