@@ -14,12 +14,16 @@ import java.nio.channels.FileChannel
 
 internal object WavReader : AudioFormatReader {
     private const val MAX_CHUNKS = 10_000
+    private const val SIZE_IN_DS64 = 0xFFFFFFFFL
+
+    // RF64 / BW64 are the >4 GB variants that keep the real data size in a 'ds64' chunk.
+    private val RIFF_IDS = listOf("RIFF", "RF64", "BW64")
 
     override val supportedExtensions: Set<String> = ContainerFormat.WAV.extensions
 
     override fun matchesMagic(header: ByteArray): Boolean =
         header.size >= 12 &&
-            ChannelReader.matchesAscii(header, 0, "RIFF") &&
+            RIFF_IDS.any { ChannelReader.matchesAscii(header, 0, it) } &&
             ChannelReader.matchesAscii(header, 8, "WAVE")
 
     override fun read(
@@ -39,6 +43,7 @@ internal object WavReader : AudioFormatReader {
         var byteRate = 0L
         var bitDepth: Int? = null
         var dataSize = 0L
+        var ds64DataSize: Long? = null
         var id3Tags: AudioTagData? = null
         val infoMap = linkedMapOf<String, String>()
 
@@ -48,10 +53,19 @@ internal object WavReader : AudioFormatReader {
             val chHdr = ChannelReader.readAt(channel, pos, 8)
             if (chHdr.size < 8) break
             val chunkId = ChannelReader.readAscii(chHdr, 0, 4)
-            val chunkSize = ChannelReader.readUInt32LE(chHdr, 4)
+            val declaredSize = ChannelReader.readUInt32LE(chHdr, 4)
+            val chunkSize = if (chunkId == "data" && declaredSize == SIZE_IN_DS64) ds64DataSize ?: declaredSize else declaredSize
             val dataStart = pos + 8L
+            val available = fileSize - dataStart
+            if (chunkSize > available) {
+                // Interrupted downloads and streamed encoders declare more audio than the file holds.
+                if (chunkId == "data") {
+                    dataSize = available
+                    warnings += TagWarning("WAV_DATA_TRUNCATED", "WAV data chunk declares $chunkSize bytes but only $available are present")
+                }
+                break
+            }
             val chunkEnd = dataStart + chunkSize
-            if (chunkSize < 0L || chunkEnd > fileSize) break
 
             when (chunkId) {
                 "fmt " -> if (chunkSize >= 16L) {
@@ -60,6 +74,10 @@ internal object WavReader : AudioFormatReader {
                     sampleRate = ChannelReader.readUInt32LE(fmt, 4).toInt().takeIf { it > 0 }
                     byteRate = ChannelReader.readUInt32LE(fmt, 8)
                     bitDepth = ChannelReader.readUInt16LE(fmt, 14).takeIf { it > 0 }
+                }
+
+                "ds64" -> if (chunkSize >= 16L) {
+                    ds64DataSize = ChannelReader.readInt64LE(ChannelReader.readAt(channel, dataStart, 16), 8).takeIf { it > 0L }
                 }
 
                 "data" -> dataSize = chunkSize

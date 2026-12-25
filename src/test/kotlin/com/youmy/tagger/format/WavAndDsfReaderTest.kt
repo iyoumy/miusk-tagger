@@ -115,6 +115,17 @@ class WavAndDsfReaderTest {
         val res = withTempChannel(wav) { ch, size -> WavReader.read(ch, size, ReadOptions()) }
         assertEquals(44100, res.properties.sampleRate)
         assertEquals(0L, res.properties.durationMs)
+        assertEquals(listOf("WAV_DATA_TRUNCATED"), res.warnings.map { it.code })
+
+        // Streamed encoders leave 0xFFFFFFFF as the data size; duration comes from the bytes actually present.
+        for (declared in listOf(0xFFFFFFFFL, 352_800L)) {
+            val oneSecond = ByteBuilder().writeAscii("data").writeUInt32LE(declared).writeZeros(176_400).toByteArray()
+            val streamed = withTempChannel(buildWavFile(listOf(pcmFmtChunk(2, 44100, 16), oneSecond))) { ch, size ->
+                WavReader.read(ch, size, ReadOptions())
+            }
+            assertEquals(1_000L, streamed.properties.durationMs)
+            assertEquals(listOf("WAV_DATA_TRUNCATED"), streamed.warnings.map { it.code })
+        }
 
         assertFailsWith<IllegalArgumentException> {
             withTempChannel("RIFFxxxxAVI ".toByteArray()) { ch, size -> WavReader.read(ch, size, ReadOptions()) }
@@ -207,5 +218,30 @@ class WavAndDsfReaderTest {
             .toByteArray()
         val rEvil = withTempChannel(evilChunkSize) { ch, size -> DsfReader.read(ch, size, ReadOptions()) }
         assertEquals(0L, rEvil.properties.durationMs)
+    }
+
+    @Test
+    fun `WAV reads RF64 and BW64 data size from ds64 and keeps parsing later chunks`() {
+        fun ds64(dataSize: Long) = buildWavChunk(
+            "ds64",
+            ByteBuilder().writeInt64LE(0L).writeInt64LE(dataSize).writeInt64LE(0L).writeUInt32LE(0).toByteArray(),
+        )
+        val data = ByteBuilder().writeAscii("data").writeUInt32LE(0xFFFFFFFFL).writeZeros(176_400).toByteArray()
+        val info = buildWavChunk("LIST", "INFO".toByteArray() + buildWavChunk("INAM", "Big File".toByteArray()))
+
+        for (id in listOf("RF64", "BW64")) {
+            val file = buildWavFile(listOf(ds64(176_400L), pcmFmtChunk(2, 44100, 16), data, info))
+            id.toByteArray().copyInto(file)
+            val res = withTempChannel(file) { ch, size -> WavReader.read(ch, size, ReadOptions()) }
+            assertTrue(res.warnings.isEmpty())
+            assertEquals(1_000L, res.properties.durationMs)
+            assertEquals("Big File", res.tags.title)
+        }
+
+        // A bogus 64-bit size must neither overflow nor be trusted.
+        val bogus = buildWavFile(listOf(ds64(Long.MAX_VALUE), pcmFmtChunk(2, 44100, 16), data))
+        val res = withTempChannel(bogus) { ch, size -> WavReader.read(ch, size, ReadOptions()) }
+        assertEquals(1_000L, res.properties.durationMs)
+        assertEquals(listOf("WAV_DATA_TRUNCATED"), res.warnings.map { it.code })
     }
 }
