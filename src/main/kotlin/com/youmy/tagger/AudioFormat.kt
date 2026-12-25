@@ -9,6 +9,7 @@ enum class ContainerFormat(
     MP4(setOf("m4a", "mp4", "m4b", "m4p", "alac", "aac"), "audio/mp4"),
     OGG_VORBIS(setOf("ogg", "oga"), "audio/ogg"),
     OGG_OPUS(setOf("opus"), "audio/ogg; codecs=opus"),
+    OGG_FLAC(setOf("oga"), "audio/ogg; codecs=flac"),
     WAV(setOf("wav", "wave"), "audio/wav"),
     DSF(setOf("dsf"), "audio/dsf"),
     UNKNOWN(emptySet(), "application/octet-stream"),

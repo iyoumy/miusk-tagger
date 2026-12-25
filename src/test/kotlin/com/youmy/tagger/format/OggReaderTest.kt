@@ -4,7 +4,9 @@ import com.youmy.tagger.AudioCodec
 import com.youmy.tagger.ContainerFormat
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.testutil.ByteBuilder
+import com.youmy.tagger.testutil.buildFlacMetadataBlock
 import com.youmy.tagger.testutil.buildFlacPictureBlock
+import com.youmy.tagger.testutil.buildFlacStreamInfo
 import com.youmy.tagger.testutil.buildOggPage
 import com.youmy.tagger.testutil.buildVorbisCommentBlock
 import com.youmy.tagger.testutil.lacePacket
@@ -190,5 +192,48 @@ class OggReaderTest {
         assertTrue(res.warnings.isEmpty())
         assertEquals("Interleaved", res.tags.title)
         assertEquals(1_000L, res.properties.durationMs)
+    }
+
+    @Test
+    fun `parses Ogg FLAC stream info comments and native picture blocks`() {
+        fun stream(totalSamples: Long): ByteArray {
+            val idPkt = ByteBuilder()
+                .writeUInt8(0x7F).writeAscii("FLAC")
+                .writeUInt8(1).writeUInt8(0) // mapping version
+                .writeUInt16BE(2) // header packets that follow
+                .writeAscii("fLaC")
+                .writeBytes(buildFlacMetadataBlock(0, false, buildFlacStreamInfo(96_000, 2, 24, totalSamples)))
+                .toByteArray()
+            val commentPkt = buildFlacMetadataBlock(4, false, buildVorbisCommentBlock(comments = listOf("TITLE" to "Ogg FLAC")))
+            val picturePkt = buildFlacMetadataBlock(6, true, buildFlacPictureBlock(data = minimalPng(32, 16)))
+            val audioPkt = ByteArray(100).also { it[0] = 0xFF.toByte(); it[1] = 0xF8.toByte() }
+            return listOf(idPkt, commentPkt, picturePkt, audioPkt).foldIndexed(ByteArray(0)) { idx, acc, pkt ->
+                acc + buildOggPage(
+                    headerType = if (idx == 0) 0x02 else 0,
+                    granulePosition = if (idx == 3) 192_000L else 0L,
+                    sequenceNumber = idx.toLong(),
+                    segmentSizes = lacePacket(pkt),
+                    payload = pkt,
+                )
+            }
+        }
+
+        // totalSamples == 0 means "unknown" in STREAMINFO, so the last granule position is used instead.
+        for (totalSamples in listOf(192_000L, 0L)) {
+            val res = withTempChannel(stream(totalSamples)) { ch, size -> OggReader.read(ch, size, ReadOptions()) }
+            assertTrue(res.warnings.isEmpty())
+            assertEquals(ContainerFormat.OGG_FLAC, res.properties.containerFormat)
+            assertEquals(AudioCodec.FLAC, res.properties.codec)
+            assertTrue(res.properties.isLossless)
+            assertEquals(96_000, res.properties.sampleRate)
+            assertEquals(24, res.properties.bitDepth)
+            assertEquals(2, res.properties.channels)
+            assertEquals(2_000L, res.properties.durationMs)
+            assertEquals("Ogg FLAC", res.tags.title)
+            assertEquals(32, res.tags.pictures.single().width)
+        }
+
+        val noPictures = withTempChannel(stream(192_000L)) { ch, size -> OggReader.read(ch, size, ReadOptions(readPictures = false)) }
+        assertTrue(noPictures.tags.pictures.isEmpty())
     }
 }

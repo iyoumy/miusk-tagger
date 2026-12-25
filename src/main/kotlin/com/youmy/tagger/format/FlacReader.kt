@@ -10,6 +10,7 @@ import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
 import com.youmy.tagger.internal.FlacPictureBlockParser
+import com.youmy.tagger.internal.FlacStreamInfo
 import com.youmy.tagger.internal.TagParsingUtils
 import com.youmy.tagger.internal.VorbisCommentMapper
 import java.nio.channels.FileChannel
@@ -73,20 +74,12 @@ internal object FlacReader : AudioFormatReader {
 
             when (blockType) {
                 BLOCK_STREAMINFO -> if (blockLen >= 18) {
-                    val data = ChannelReader.readAt(channel, pos, 18)
-                    val sr = ((data[10].toInt() and 0xFF) shl 12) or
-                        ((data[11].toInt() and 0xFF) shl 4) or
-                        ((data[12].toInt() and 0xF0) shr 4)
-                    val ch = ((data[12].toInt() and 0x0E) shr 1) + 1
-                    val bps = (((data[12].toInt() and 0x01) shl 4) or
-                        ((data[13].toInt() and 0xF0) shr 4)) + 1
-                    val samples = ((data[13].toLong() and 0x0FL) shl 32) or
-                        ChannelReader.readUInt32BE(data, 14)
-
-                    sampleRate = sr.takeIf { it > 0 }
-                    channels = ch.takeIf { it > 0 }
-                    bitDepth = bps.takeIf { it > 0 }
-                    totalSamples = samples
+                    FlacStreamInfo.parse(ChannelReader.readAt(channel, pos, 18))?.let { info ->
+                        sampleRate = info.sampleRate
+                        channels = info.channels
+                        bitDepth = info.bitDepth
+                        totalSamples = info.totalSamples
+                    }
                 }
                 BLOCK_VORBIS_COMMENT -> {
                     if (blockLen <= MAX_VORBIS_BLOCK_BYTES) {
