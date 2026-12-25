@@ -236,4 +236,20 @@ class OggReaderTest {
         val noPictures = withTempChannel(stream(192_000L)) { ch, size -> OggReader.read(ch, size, ReadOptions(readPictures = false)) }
         assertTrue(noPictures.tags.pictures.isEmpty())
     }
+
+    @Test
+    fun `bitrate excludes header packets carrying cover art`() {
+        val idPkt = vorbisIdPacket()
+        val comments = buildVorbisCommentBlock(comments = listOf("COVER" to "x".repeat(50_000)))
+        val commentPkt = ByteBuilder().writeUInt8(3).writeAscii("vorbis").writeBytes(comments).toByteArray()
+        val audioPkt = ByteArray(16_000)
+        val audioPage = buildOggPage(granulePosition = 44_100L, segmentSizes = lacePacket(audioPkt), payload = audioPkt)
+        val stream = buildOggPage(headerType = 0x02, segmentSizes = lacePacket(idPkt), payload = idPkt) +
+            buildOggPage(segmentSizes = lacePacket(commentPkt), payload = commentPkt) +
+            audioPage
+
+        val res = withTempChannel(stream) { ch, size -> OggReader.read(ch, size, ReadOptions()) }
+        assertEquals(1_000L, res.properties.durationMs)
+        assertEquals(audioPage.size * 8 / 1_000, res.properties.bitrateKbps)
+    }
 }

@@ -159,6 +159,11 @@ class ImageSnifferAndPictureParserTest {
         assertNull(FlacPictureBlockParser.parse(block, ReadOptions(readPictures = false), disabledWarnings))
         assertTrue(disabledWarnings.isEmpty())
 
+        val linkWarnings = mutableListOf<TagWarning>()
+        val link = buildFlacPictureBlock(mime = "-->", data = "http://example.com/a.jpg".toByteArray())
+        assertNull(FlacPictureBlockParser.parse(link, ReadOptions(), linkWarnings))
+        assertEquals(listOf("PICTURE_EXTERNAL_LINK"), linkWarnings.map { it.code })
+
         val sizeWarnings = mutableListOf<TagWarning>()
         assertNull(FlacPictureBlockParser.parse(block, ReadOptions(maxPictureBytes = png.size - 1), sizeWarnings))
         assertEquals(listOf("PICTURE_TOO_LARGE"), sizeWarnings.map { it.code })

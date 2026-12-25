@@ -3,10 +3,10 @@ package com.youmy.tagger.internal
 import java.nio.charset.Charset
 
 internal object TagParsingUtils {
-    private val YEAR_REGEX = Regex("""\b(1\d{3}|20\d{2}|21\d{2})\b""")
-    private val LRC_TIMESTAMP_REGEX = Regex("""\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]""")
-    private val REPLAYGAIN_DB_REGEX = Regex("""([+-]?\d+(?:\.\d+)?)""")
-    private val ID3_GENRE_REF_REGEX = Regex("""^\((\d+)\)(.*)$""")
+    private val YEAR_REGEX = Regex("""\b(1\d{3}|20\d{2}|21\d{2})(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))?\b""")
+    private val LRC_TIMESTAMP_REGEX = Regex("""(?m)^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]""")
+    private val REPLAYGAIN_DB_REGEX = Regex("""([+-]?(?:\d+(?:\.\d+)?|\.\d+))""")
+    private val ID3_GENRE_REF_REGEX = Regex("""^\((\d+)\)""")
 
     val ID3V1_GENRES: Array<String> = arrayOf(
         "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop",
@@ -84,21 +84,18 @@ internal object TagParsingUtils {
 
     fun detectSyncedLyrics(text: String): Boolean = LRC_TIMESTAMP_REGEX.containsMatchIn(text)
 
-    fun resolveId3Genre(raw: String): String? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        val match = ID3_GENRE_REF_REGEX.matchEntire(trimmed)
-        if (match != null) {
-            val code = match.groupValues[1].toIntOrNull()
-            val rest = match.groupValues[2].trim()
-            if (rest.isNotEmpty()) return rest
-            if (code != null && code in ID3V1_GENRES.indices) return ID3V1_GENRES[code]
+    /** Resolves ID3v1 references such as "17", "(17)", "(51)(39)" and "(17)Alt Rock", where text refines the last code. */
+    fun resolveId3Genres(raw: String): List<String> {
+        var rest = raw.trim()
+        parseId3v1Genre(rest.toIntOrNull() ?: -1)?.let { return listOf(it) }
+
+        val genres = mutableListOf<String>()
+        while (true) {
+            val match = ID3_GENRE_REF_REGEX.find(rest) ?: break
+            genres += parseId3v1Genre(match.groupValues[1].toIntOrNull() ?: -1) ?: break
+            rest = rest.substring(match.range.last + 1).trim()
         }
-        val pureCode = trimmed.toIntOrNull()
-        if (pureCode != null && pureCode in ID3V1_GENRES.indices && trimmed.length <= 3) {
-            return ID3V1_GENRES[pureCode]
-        }
-        return trimmed
+        return if (rest.isEmpty()) genres else genres.dropLast(1) + rest
     }
 
     fun parseId3v1Genre(code: Int): String? =

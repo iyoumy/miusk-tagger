@@ -42,7 +42,8 @@ internal object DsfReader : AudioFormatReader {
             if (fmt.size >= 52 && ChannelReader.matchesAscii(fmt, 0, "fmt ")) {
                 channels = ChannelReader.readUInt32LE(fmt, 24).toInt().takeIf { it > 0 }
                 sampleRate = ChannelReader.readUInt32LE(fmt, 28).toInt().takeIf { it > 0 }
-                bitDepth = ChannelReader.readUInt32LE(fmt, 32).toInt().takeIf { it > 0 }
+                // The "bits per sample" field (1 or 8) only encodes bit order; DSD itself is always 1-bit.
+                bitDepth = 1
                 sampleCount = ChannelReader.readInt64LE(fmt, 36)
             }
         }

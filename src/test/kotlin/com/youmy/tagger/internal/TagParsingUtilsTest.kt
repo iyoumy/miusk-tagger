@@ -32,7 +32,8 @@ class TagParsingUtilsTest {
 
         assertNull(TagParsingUtils.extractYear("999"))
         assertNull(TagParsingUtils.extractYear("2200"))
-        assertNull(TagParsingUtils.extractYear("20240517"))
+        assertEquals(2024, TagParsingUtils.extractYear("20240517"))
+        assertNull(TagParsingUtils.extractYear("20249999"))
         assertNull(TagParsingUtils.extractYear(""))
         assertNull(TagParsingUtils.extractYear(null))
     }
@@ -42,6 +43,7 @@ class TagParsingUtilsTest {
         assertEquals(-6.52, TagParsingUtils.parseReplayGainDb(" -6.52 dB "))
         assertEquals(1.25, TagParsingUtils.parseReplayGainDb("+1.25 dB"))
         assertEquals(0.0, TagParsingUtils.parseReplayGainDb("0"))
+        assertEquals(-0.53, TagParsingUtils.parseReplayGainDb("-.53 dB"))
         assertNull(TagParsingUtils.parseReplayGainDb("dB"))
         assertNull(TagParsingUtils.parseReplayGainDb("   "))
         assertNull(TagParsingUtils.parseReplayGainDb(null))
@@ -73,22 +75,27 @@ class TagParsingUtilsTest {
         assertTrue(TagParsingUtils.detectSyncedLyrics("[02:30:50]Line"))
         assertTrue(TagParsingUtils.detectSyncedLyrics("[02:30]Line"))
 
+        assertTrue(TagParsingUtils.detectSyncedLyrics("[ar:Artist]\n [00:01.00]Line"))
+
+        assertFalse(TagParsingUtils.detectSyncedLyrics("Intro\nsolo at [3:45] then"))
         assertFalse(TagParsingUtils.detectSyncedLyrics("Plain lyrics line"))
         assertFalse(TagParsingUtils.detectSyncedLyrics("[Chorus]\nSing along"))
         assertFalse(TagParsingUtils.detectSyncedLyrics("[ar:Artist]\n[ti:Title]"))
     }
 
     @Test
-    fun `resolveId3Genre and parseId3v1Genre handle numeric codes overrides and bounds`() {
-        assertEquals("Rock", TagParsingUtils.resolveId3Genre("(17)"))
-        assertEquals("Alt Rock", TagParsingUtils.resolveId3Genre("(17)Alt Rock"))
-        assertEquals("Blues", TagParsingUtils.resolveId3Genre("0"))
-        assertEquals("Psybient", TagParsingUtils.resolveId3Genre("191"))
-        assertEquals("192", TagParsingUtils.resolveId3Genre("192"))
-        assertEquals("2024", TagParsingUtils.resolveId3Genre("2024"))
-        assertEquals("(999)", TagParsingUtils.resolveId3Genre("(999)"))
-        assertEquals("Dream Pop", TagParsingUtils.resolveId3Genre("  Dream Pop  "))
-        assertNull(TagParsingUtils.resolveId3Genre("   "))
+    fun `resolveId3Genres and parseId3v1Genre handle numeric codes overrides and bounds`() {
+        assertEquals(listOf("Rock"), TagParsingUtils.resolveId3Genres("(17)"))
+        assertEquals(listOf("Alt Rock"), TagParsingUtils.resolveId3Genres("(17)Alt Rock"))
+        assertEquals(listOf("Blues"), TagParsingUtils.resolveId3Genres("0"))
+        assertEquals(listOf("Psybient"), TagParsingUtils.resolveId3Genres("191"))
+        assertEquals(listOf("192"), TagParsingUtils.resolveId3Genres("192"))
+        assertEquals(listOf("2024"), TagParsingUtils.resolveId3Genres("2024"))
+        assertEquals(listOf("(999)"), TagParsingUtils.resolveId3Genres("(999)"))
+        assertEquals(listOf("Dream Pop"), TagParsingUtils.resolveId3Genres("  Dream Pop  "))
+        assertEquals(listOf("Trance", "Hard Rock"), TagParsingUtils.resolveId3Genres("(31)(79)"))
+        assertEquals(listOf("Trance", "Melodic"), TagParsingUtils.resolveId3Genres("(31)(79)Melodic"))
+        assertEquals(emptyList(), TagParsingUtils.resolveId3Genres("   "))
 
         assertEquals("Blues", TagParsingUtils.parseId3v1Genre(0))
         assertEquals("Psybient", TagParsingUtils.parseId3v1Genre(191))

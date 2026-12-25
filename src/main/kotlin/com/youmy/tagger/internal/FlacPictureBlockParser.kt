@@ -5,6 +5,9 @@ import com.youmy.tagger.PictureType
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 
+/** ID3v2 and FLAC pictures use this MIME type when the payload is a URL instead of image bytes. */
+internal const val PICTURE_LINK_MIME = "-->"
+
 internal object FlacPictureBlockParser {
     fun parse(
         bytes: ByteArray,
@@ -28,6 +31,10 @@ internal object FlacPictureBlockParser {
             return null
         }
         val declaredMime = String(bytes, pos, mimeLen.toInt(), Charsets.ISO_8859_1)
+        if (declaredMime == PICTURE_LINK_MIME) {
+            warnings += TagWarning("PICTURE_EXTERNAL_LINK", "FLAC picture links to an external file and was skipped")
+            return null
+        }
         pos += mimeLen.toInt()
 
         if (pos + 4 > bytes.size) return null

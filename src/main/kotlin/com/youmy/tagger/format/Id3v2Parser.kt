@@ -13,6 +13,7 @@ import com.youmy.tagger.ReplayGainInfo
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
 import com.youmy.tagger.internal.ImageSniffer
+import com.youmy.tagger.internal.PICTURE_LINK_MIME
 import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
 
@@ -310,9 +311,7 @@ internal object Id3v2Parser {
                 "TCON", "TCO" -> {
                     val values = decodeTextValues(bytes)
                     recordRaw(frameId, values)
-                    values.forEach { raw ->
-                        TagParsingUtils.resolveId3Genre(raw)?.let { genres += it }
-                    }
+                    values.forEach { genres += TagParsingUtils.resolveId3Genres(it) }
                 }
                 "TRCK", "TRK" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
@@ -367,7 +366,7 @@ internal object Id3v2Parser {
                     recordRaw(frameId, listOf(first))
                     if (grouping == null) grouping = first
                 }
-                "TIPL", "IPL" -> parseInvolvedPeople(bytes, isMusicians = false)
+                "TIPL", "IPLS", "IPL" -> parseInvolvedPeople(bytes, isMusicians = false)
                 "TMCL" -> parseInvolvedPeople(bytes, isMusicians = true)
                 "TXXX", "TXX" -> parseUserText(bytes)
                 "UFID", "UFI" -> parseUniqueFileId(bytes)
@@ -511,17 +510,17 @@ internal object Id3v2Parser {
                     result += bytes.copyOfRange(pos, end)
                     break
                 }
-                if (term > pos) {
-                    result += bytes.copyOfRange(pos, term)
-                }
+                result += bytes.copyOfRange(pos, term)
                 pos = term + step
             }
             return result
         }
 
         private fun parseInvolvedPeople(bytes: ByteArray, isMusicians: Boolean) {
-            val values = decodeTextValues(bytes)
-            if (values.size < 2) return
+            if (bytes.isEmpty()) return
+            // Empty entries are kept here: dropping one would shift every following role/name pair.
+            val encoding = bytes[0].toInt() and 0xFF
+            val values = splitEncodedStrings(bytes, 1, bytes.size, encoding).map { decodeSegment(it, encoding) }
             var i = 0
             while (i + 1 < values.size) {
                 val roleRaw = values[i].trim()
@@ -692,6 +691,7 @@ internal object Id3v2Parser {
                 "JPG", "JPE" -> "image/jpeg"
                 "PNG" -> "image/png"
                 "GIF" -> "image/gif"
+                PICTURE_LINK_MIME -> PICTURE_LINK_MIME
                 else -> "application/octet-stream"
             }
             parsePictureFrame(
@@ -708,6 +708,10 @@ internal object Id3v2Parser {
             pictureTypeOffset: Int,
             frameName: String,
         ) {
+            if (declaredMime == PICTURE_LINK_MIME) {
+                warnings += TagWarning("PICTURE_EXTERNAL_LINK", "$frameName picture links to an external file and was skipped")
+                return
+            }
             val encoding = bytes[0].toInt() and 0xFF
             val pictureTypeCode = bytes[pictureTypeOffset].toInt() and 0xFF
             val descStart = pictureTypeOffset + 1

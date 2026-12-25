@@ -244,4 +244,33 @@ class WavAndDsfReaderTest {
         assertEquals(1_000L, res.properties.durationMs)
         assertEquals(listOf("WAV_DATA_TRUNCATED"), res.warnings.map { it.code })
     }
+
+    @Test
+    fun `WAV reports the real codec and reads IPRT track numbers`() {
+        fun codecOf(tag: Int, subFormat: Int? = null): AudioCodec {
+            val fmt = ByteBuilder().writeUInt16LE(tag).writeUInt16LE(2).writeUInt32LE(44100).writeUInt32LE(16_000).writeUInt16LE(1).writeUInt16LE(16)
+            if (subFormat != null) fmt.writeUInt16LE(22).writeUInt16LE(16).writeUInt32LE(3).writeUInt16LE(subFormat).writeZeros(14)
+            val wav = buildWavFile(listOf(buildWavChunk("fmt ", fmt.toByteArray())))
+            return withTempChannel(wav) { ch, size -> WavReader.read(ch, size, ReadOptions()) }.properties.also {
+                assertEquals(it.codec == AudioCodec.PCM, it.isLossless)
+            }.codec
+        }
+        assertEquals(AudioCodec.PCM, codecOf(0x0001))
+        assertEquals(AudioCodec.PCM, codecOf(0x0003))
+        assertEquals(AudioCodec.PCM, codecOf(0xFFFE, subFormat = 0x0001))
+        assertEquals(AudioCodec.MP3, codecOf(0x0055))
+        assertEquals(AudioCodec.UNKNOWN, codecOf(0x0011))
+
+        val info = buildWavChunk("LIST", "INFO".toByteArray() + buildWavChunk("IPRT", "3/12".toByteArray()))
+        val tags = withTempChannel(buildWavFile(listOf(info))) { ch, size -> WavReader.read(ch, size, ReadOptions()) }.tags
+        assertEquals(3, tags.trackNumber)
+        assertEquals(12, tags.trackTotal)
+    }
+
+    @Test
+    fun `DSF treats bits per sample 8 as bit order rather than depth`() {
+        val props = withTempChannel(buildDsfFile(bitDepth = 8)) { ch, size -> DsfReader.read(ch, size, ReadOptions()) }.properties
+        assertEquals(1, props.bitDepth)
+        assertEquals(5_644, props.bitrateKbps)
+    }
 }

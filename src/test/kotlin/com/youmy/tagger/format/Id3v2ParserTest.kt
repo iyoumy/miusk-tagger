@@ -587,4 +587,28 @@ class Id3v2ParserTest {
             assertEquals(listOf("A", "B"), res.tagData.credits.map { it.name })
         }
     }
+
+    @Test
+    fun `involved people keep role and name pairs aligned around empty names`() {
+        for ((version, id) in listOf(4 to "TIPL", 3 to "IPLS")) {
+            val tag = buildId3v2Tag(majorVersion = version, frames = listOf(textFrame(version, id, 0, "producer", "", "mix", "Bob", "arranger", "Eve")))
+            val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+            assertNotNull(res)
+            assertEquals(listOf(CreditEntry("Bob", CreditRole.MIXER), CreditEntry("Eve", CreditRole.ARRANGER)), res.tagData.credits)
+        }
+    }
+
+    @Test
+    fun `linked pictures are skipped with a warning instead of returning the URL as image data`() {
+        val url = "http://example.com/a.jpg"
+        val apic = buildId3v2Frame(3, "APIC", ByteBuilder().writeUInt8(0).writeAscii("-->").writeUInt8(0).writeUInt8(3).writeUInt8(0).writeAscii(url).toByteArray())
+        val pic = buildId3v2Frame(2, "PIC", ByteBuilder().writeUInt8(0).writeAscii("-->").writeUInt8(3).writeUInt8(0).writeAscii(url).toByteArray())
+        for ((version, frame) in listOf(3 to apic, 2 to pic)) {
+            val tag = buildId3v2Tag(majorVersion = version, frames = listOf(frame))
+            val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+            assertNotNull(res)
+            assertTrue(res.tagData.pictures.isEmpty())
+            assertEquals(listOf("PICTURE_EXTERNAL_LINK"), res.warnings.map { it.code })
+        }
+    }
 }

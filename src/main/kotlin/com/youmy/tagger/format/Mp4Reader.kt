@@ -17,6 +17,7 @@ import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.ReplayGainInfo
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
+import com.youmy.tagger.internal.FlacStreamInfo
 import com.youmy.tagger.internal.ImageSniffer
 import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
@@ -100,15 +101,20 @@ internal object Mp4Reader : AudioFormatReader {
                         "fLaC" -> {
                             codec = AudioCodec.FLAC
                             isLossless = true
+                            // The 16.16 sample rate field cannot hold hi-res rates; 'dfLa' carries the real STREAMINFO
+                            // behind its box header (8B), version/flags (4B) and metadata block header (4B).
+                            findCodecConfigBox(sampleEntry, "dfLa")?.let { FlacStreamInfo.parse(sampleEntry, it + 16) }?.let { info ->
+                                channels = info.channels
+                                bitDepth = info.bitDepth
+                                sampleRate = info.sampleRate
+                            }
                         }
                         "Opus" -> {
                             codec = AudioCodec.OPUS
                             isLossless = false
                         }
-                        else -> {
-                            codec = AudioCodec.AAC
-                            isLossless = false
-                        }
+                        "mp4a", "enca", "drms" -> codec = AudioCodec.AAC
+                        else -> codec = AudioCodec.UNKNOWN
                     }
                     if (sampleRate == null && sampleEntry.size >= 28) {
                         if (channels == null) channels = ChannelReader.readUInt16BE(sampleEntry, 16).takeIf { it > 0 }
@@ -237,23 +243,26 @@ internal object Mp4Reader : AudioFormatReader {
     )
 
     private fun parseAlacEntry(sampleEntry: ByteArray): AlacInfo {
-        // Scan inside the sample entry for the inner 'alac' magic cookie box.
+        val i = findCodecConfigBox(sampleEntry, "alac")
+        if (i == null || i + 36 > sampleEntry.size) return AlacInfo(null, null, null)
+        // Box header (8B) + FullBox (4B) + ALACSpecificConfig (24B): bitDepth@+17, channels@+21, sampleRate@+32
+        return AlacInfo(
+            bitDepth = ChannelReader.readUInt8(sampleEntry, i + 17).takeIf { it in 8..32 },
+            channels = ChannelReader.readUInt8(sampleEntry, i + 21).takeIf { it in 1..16 },
+            sampleRate = ChannelReader.readUInt32BE(sampleEntry, i + 32).toInt().takeIf { it > 0 },
+        )
+    }
+
+    /** Offset of the codec configuration box that follows the 28-byte audio sample entry fields. */
+    private fun findCodecConfigBox(sampleEntry: ByteArray, type: String): Int? {
         var i = 28
-        while (i + 12 <= sampleEntry.size) {
+        while (i + 8 <= sampleEntry.size) {
+            if (ChannelReader.matchesAscii(sampleEntry, i + 4, type)) return i
             val boxSize = ChannelReader.readUInt32BE(sampleEntry, i)
-            val boxType = ChannelReader.readAscii(sampleEntry, i + 4, 4)
-            if (boxType == "alac" && boxSize >= 36 && i + 36 <= sampleEntry.size) {
-                // FullBox (4B) + ALACSpecificConfig (24B): bitDepth@+17, channels@+21, sampleRate@+32
-                val bitDepth = ChannelReader.readUInt8(sampleEntry, i + 17).takeIf { it in 8..32 }
-                val channels = ChannelReader.readUInt8(sampleEntry, i + 21).takeIf { it in 1..16 }
-                val sampleRate = ChannelReader.readUInt32BE(sampleEntry, i + 32).toInt().takeIf { it > 0 }
-                return AlacInfo(bitDepth, channels, sampleRate)
-            }
-            val remaining = (sampleEntry.size - i).toLong()
-            if (boxSize < 8L || boxSize > remaining) break
+            if (boxSize < 8L || boxSize > sampleEntry.size - i) break
             i += boxSize.toInt()
         }
-        return AlacInfo(null, null, null)
+        return null
     }
 
     private class Mp4TagBuilder(
@@ -422,7 +431,7 @@ internal object Mp4Reader : AudioFormatReader {
             val first = values.first()
             when (key) {
                 "ARTISTS" -> individualArtists += values
-                "ALBUMARTISTS", "ALBUM ARTIST" -> albumArtists += values
+                "ALBUM ARTIST" -> albumArtists += values
                 "REPLAYGAIN_TRACK_GAIN" -> rgTrackGain = TagParsingUtils.parseReplayGainDb(first)
                 "REPLAYGAIN_TRACK_PEAK" -> rgTrackPeak = TagParsingUtils.parseDoubleSafe(first)
                 "REPLAYGAIN_ALBUM_GAIN" -> rgAlbumGain = TagParsingUtils.parseReplayGainDb(first)

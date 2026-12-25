@@ -41,6 +41,7 @@ internal object WavReader : AudioFormatReader {
         var channels: Int? = null
         var sampleRate: Int? = null
         var byteRate = 0L
+        var codec = AudioCodec.PCM
         var bitDepth: Int? = null
         var dataSize = 0L
         var ds64DataSize: Long? = null
@@ -69,7 +70,8 @@ internal object WavReader : AudioFormatReader {
 
             when (chunkId) {
                 "fmt " -> if (chunkSize >= 16L) {
-                    val fmt = ChannelReader.readAt(channel, dataStart, 16)
+                    val fmt = ChannelReader.readAt(channel, dataStart, minOf(chunkSize, 26L).toInt())
+                    codec = codecOf(fmt)
                     channels = ChannelReader.readUInt16LE(fmt, 2).takeIf { it > 0 }
                     sampleRate = ChannelReader.readUInt32LE(fmt, 4).toInt().takeIf { it > 0 }
                     byteRate = ChannelReader.readUInt32LE(fmt, 8)
@@ -109,6 +111,7 @@ internal object WavReader : AudioFormatReader {
         val bitrateKbps = if (byteRate > 0L) ((byteRate * 8L) / 1000L).toInt() else 0
 
         val base = id3Tags ?: AudioTagData()
+        val (infoTrack, infoTrackTotal) = TagParsingUtils.parseFraction(infoMap["ITRK"] ?: infoMap["IPRT"])
         val tags = base.copy(
             title = base.title ?: infoMap["INAM"],
             artists = base.artists.ifEmpty { listOfNotNull(infoMap["IART"]) },
@@ -117,7 +120,8 @@ internal object WavReader : AudioFormatReader {
             releaseDate = base.releaseDate ?: infoMap["ICRD"],
             year = base.year ?: TagParsingUtils.extractYear(infoMap["ICRD"]),
             comment = base.comment ?: infoMap["ICMT"],
-            trackNumber = base.trackNumber ?: infoMap["ITRK"]?.toIntOrNull()?.takeIf { it > 0 },
+            trackNumber = base.trackNumber ?: infoTrack?.takeIf { it > 0 },
+            trackTotal = base.trackTotal ?: infoTrackTotal,
         )
 
         return AudioMetadataResult(
@@ -128,13 +132,23 @@ internal object WavReader : AudioFormatReader {
                 bitDepth = bitDepth,
                 channels = channels,
                 containerFormat = ContainerFormat.WAV,
-                codec = AudioCodec.PCM,
+                codec = codec,
                 mimeType = ContainerFormat.WAV.defaultMimeType,
-                isLossless = true,
             ),
             tags = tags,
             warnings = warnings,
         )
+    }
+
+    private fun codecOf(fmt: ByteArray): AudioCodec {
+        val tag = ChannelReader.readUInt16LE(fmt, 0)
+        // WAVE_FORMAT_EXTENSIBLE keeps the real format tag at the start of its SubFormat GUID.
+        val format = if (tag == 0xFFFE && fmt.size >= 26) ChannelReader.readUInt16LE(fmt, 24) else tag
+        return when (format) {
+            0x0001, 0x0003 -> AudioCodec.PCM // integer and IEEE float
+            0x0055 -> AudioCodec.MP3
+            else -> AudioCodec.UNKNOWN
+        }
     }
 
     private fun parseListInfo(

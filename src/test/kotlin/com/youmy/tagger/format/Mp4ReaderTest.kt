@@ -8,6 +8,8 @@ import com.youmy.tagger.LyricsFormat
 import com.youmy.tagger.PictureType
 import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.testutil.ByteBuilder
+import com.youmy.tagger.testutil.buildFlacMetadataBlock
+import com.youmy.tagger.testutil.buildFlacStreamInfo
 import com.youmy.tagger.testutil.buildMp4Box
 import com.youmy.tagger.testutil.buildMp4DataBox
 import com.youmy.tagger.testutil.buildMp4EofBox
@@ -273,6 +275,19 @@ class Mp4ReaderTest {
         val rFlac = withTempChannel(flacMp4) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
         assertEquals(AudioCodec.FLAC, rFlac.properties.codec)
         assertTrue(rFlac.properties.isLossless)
+        assertEquals(48_000, rFlac.properties.sampleRate)
+
+        // dfLa STREAMINFO overrides the sample entry, which cannot express 96 kHz
+        val dfLa = buildMp4Box("dfLa", ByteArray(4) + buildFlacMetadataBlock(0, true, buildFlacStreamInfo(96_000, 2, 24, 0L)))
+        val hiRes = buildMp4Ftyp() + buildMp4Box("moov", mvhdV0(1000L, 2_000L) + trakBox("soun", audioSampleEntry("fLaC", 2, 16, 48000, dfLa)))
+        val rHiRes = withTempChannel(hiRes) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
+        assertEquals(96_000, rHiRes.properties.sampleRate)
+        assertEquals(24, rHiRes.properties.bitDepth)
+
+        val ac3 = buildMp4Ftyp() + buildMp4Box("moov", mvhdV0(1000L, 2_000L) + trakBox("soun", audioSampleEntry("ac-3", 2, 16, 48000)))
+        val rAc3 = withTempChannel(ac3) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
+        assertEquals(AudioCodec.UNKNOWN, rAc3.properties.codec)
+        assertEquals(48_000, rAc3.properties.sampleRate)
 
         val opusMp4 = buildMp4Ftyp() + buildMp4Box("moov", mvhdV0(1000L, 2_000L) + trakBox("soun", audioSampleEntry("Opus", 2, 16, 48000)))
         val rOpus = withTempChannel(opusMp4) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
@@ -347,10 +362,13 @@ class Mp4ReaderTest {
         val items = listOf(
             buildMp4TextItem("\u00A9ART", listOf("A feat. B")),
             buildMp4FreeformItem(name = "ARTISTS", values = listOf("A", "B")),
+            buildMp4TextItem("aART", listOf("A & B")),
+            buildMp4FreeformItem(name = "ALBUMARTISTS", values = listOf("A", "B")),
         )
         val file = buildMp4Ftyp() + buildMp4Box("moov", buildMp4Box("udta", metaBox(items)))
         val tags = withTempChannel(file) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }.tags
         assertEquals(listOf("A", "B"), tags.artists)
         assertEquals("A feat. B", tags.displayArtist)
+        assertEquals(listOf("A & B"), tags.albumArtists)
     }
 }

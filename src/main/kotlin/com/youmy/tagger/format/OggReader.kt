@@ -181,7 +181,8 @@ internal object OggReader : AudioFormatReader {
         }
         val durationMs = TagParsingUtils.samplesToDurationMs(totalSamples, clockRate)
         val bitrateKbps = if (durationMs > 0L) {
-            ((fileSize * 8L) / durationMs).toInt()
+            // Header packets carry the cover art, so only the bytes behind them count as audio.
+            ((fileSize - pos).coerceAtLeast(0L) * 8L / durationMs).toInt()
         } else {
             nominalBitrateKbps
         }
