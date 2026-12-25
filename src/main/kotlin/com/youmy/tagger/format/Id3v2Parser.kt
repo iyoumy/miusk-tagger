@@ -186,6 +186,7 @@ internal object Id3v2Parser {
     ) {
         private val rawTags = linkedMapOf<String, MutableList<String>>()
         private val artists = mutableListOf<String>()
+        private val individualArtists = mutableListOf<String>()
         private val albumArtists = mutableListOf<String>()
         private val credits = mutableListOf<CreditEntry>()
         private val genres = mutableListOf<String>()
@@ -346,8 +347,11 @@ internal object Id3v2Parser {
 
         fun build(): AudioTagData {
             val resolvedReleaseDate = releaseDate ?: buildDateFromV23(yearOnly, dateDayMonth)
+            // ARTISTS lists individual names while the main artist field is often one joined credit; never merge them.
+            val creditedArtists = artists.distinct()
+            val resolvedArtists = individualArtists.distinct().ifEmpty { creditedArtists }
             val allCredits = buildList {
-                artists.distinct().forEach { add(CreditEntry(it, CreditRole.ARTIST)) }
+                resolvedArtists.forEach { add(CreditEntry(it, CreditRole.ARTIST)) }
                 albumArtists.distinct().forEach { add(CreditEntry(it, CreditRole.ALBUM_ARTIST)) }
                 addAll(credits)
             }.distinct()
@@ -357,7 +361,8 @@ internal object Id3v2Parser {
                 sortTitle = sortTitle,
                 album = album,
                 sortAlbum = sortAlbum,
-                artists = artists.distinct(),
+                artists = resolvedArtists,
+                displayArtist = creditedArtists.singleOrNull(),
                 albumArtists = albumArtists.distinct(),
                 credits = allCredits,
                 genres = genres.distinct(),
@@ -527,7 +532,7 @@ internal object Id3v2Parser {
 
             when (key) {
                 "ALBUM ARTIST", "ALBUMARTIST" -> albumArtists += values
-                "ARTISTS" -> artists += values
+                "ARTISTS" -> individualArtists += values
                 "REPLAYGAIN_TRACK_GAIN" -> rgTrackGain = TagParsingUtils.parseReplayGainDb(first)
                 "REPLAYGAIN_TRACK_PEAK" -> rgTrackPeak = TagParsingUtils.parseDoubleSafe(first)
                 "REPLAYGAIN_ALBUM_GAIN" -> rgAlbumGain = TagParsingUtils.parseReplayGainDb(first)

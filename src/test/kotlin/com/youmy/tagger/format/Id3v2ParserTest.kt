@@ -508,4 +508,18 @@ class Id3v2ParserTest {
             assertEquals("Grouped V23", res.tagData.title)
         }
     }
+
+    @Test
+    fun `TXXX ARTISTS wins over TPE1 regardless of frame order`() {
+        val credit = textFrame(4, "TPE1", 3, "A feat. B", charset = Charsets.UTF_8)
+        val names = textFrame(4, "TXXX", 3, "ARTISTS", "A", "B", charset = Charsets.UTF_8)
+        for (frames in listOf(listOf(credit, names), listOf(names, credit))) {
+            val tag = buildId3v2Tag(majorVersion = 4, frames = frames)
+            val res = withTempChannel(tag) { ch, size -> Id3v2Parser.parseAt(ch, 0L, size, ReadOptions()) }
+            assertNotNull(res)
+            assertEquals(listOf("A", "B"), res.tagData.artists)
+            assertEquals("A feat. B", res.tagData.displayArtist)
+            assertEquals(listOf("A", "B"), res.tagData.credits.map { it.name })
+        }
+    }
 }

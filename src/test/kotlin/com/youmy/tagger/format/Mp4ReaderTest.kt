@@ -341,4 +341,16 @@ class Mp4ReaderTest {
         val unknownRes = withTempChannel(unknownFile) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }
         assertEquals(0L, unknownRes.properties.durationMs)
     }
+
+    @Test
+    fun `freeform ARTISTS wins over joined artist atom`() {
+        val items = listOf(
+            buildMp4TextItem("\u00A9ART", listOf("A feat. B")),
+            buildMp4FreeformItem(name = "ARTISTS", values = listOf("A", "B")),
+        )
+        val file = buildMp4Ftyp() + buildMp4Box("moov", buildMp4Box("udta", metaBox(items)))
+        val tags = withTempChannel(file) { ch, size -> Mp4Reader.read(ch, size, ReadOptions()) }.tags
+        assertEquals(listOf("A", "B"), tags.artists)
+        assertEquals("A feat. B", tags.displayArtist)
+    }
 }

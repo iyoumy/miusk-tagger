@@ -104,7 +104,9 @@ internal object VorbisCommentMapper {
 
         val releaseDate = first("DATE", "YEAR")
         val originalDate = first("ORIGINALDATE", "ORIGINALYEAR")
-        val artists = all("ARTIST", "ARTISTS").distinct()
+        // ARTISTS lists individual names while ARTIST is often one joined credit ("A feat. B"), so never merge them.
+        val creditedArtists = all("ARTIST").distinct()
+        val artists = all("ARTISTS").distinct().ifEmpty { creditedArtists }
         val albumArtists = all("ALBUMARTIST", "ALBUM ARTIST").distinct()
 
         val credits = mutableListOf<CreditEntry>()
@@ -175,6 +177,7 @@ internal object VorbisCommentMapper {
             album = first("ALBUM"),
             sortAlbum = first("ALBUMSORT"),
             artists = artists,
+            displayArtist = creditedArtists.singleOrNull(),
             albumArtists = albumArtists,
             credits = credits.distinct(),
             genres = all("GENRE").distinct(),

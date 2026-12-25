@@ -147,7 +147,8 @@ class VorbisCommentMapperTest {
         assertEquals("Echoes Sort", tag.sortTitle)
         assertEquals("Meddle", tag.album)
         assertEquals("Meddle Sort", tag.sortAlbum)
-        assertEquals(listOf("Pink Floyd", "David Gilmour"), tag.artists)
+        assertEquals(listOf("David Gilmour"), tag.artists)
+        assertEquals("Pink Floyd", tag.displayArtist)
         assertEquals(listOf("Pink Floyd"), tag.albumArtists)
         assertEquals(listOf("Prog Rock", "Psychedelic"), tag.genres)
         assertEquals(3, tag.trackNumber)
@@ -236,5 +237,24 @@ class VorbisCommentMapperTest {
         val encoded = buildVorbisCommentBlock(comments = listOf("TITLE" to "RoundTrip"))
         val parsed = VorbisCommentMapper.parseCommentBlock(encoded, 0, encoded.size, mutableListOf())
         assertEquals(listOf("RoundTrip"), parsed["TITLE"])
+    }
+
+    @Test
+    fun `ARTISTS wins over joined ARTIST credit which is kept as displayArtist`() {
+        fun map(vararg comments: Pair<String, List<String>>) =
+            VorbisCommentMapper.toTagData(mapOf(*comments), options = ReadOptions(), warnings = mutableListOf())
+
+        val joined = map("ARTIST" to listOf("A feat. B"), "ARTISTS" to listOf("A", "B"))
+        assertEquals(listOf("A", "B"), joined.artists)
+        assertEquals("A feat. B", joined.displayArtist)
+        assertEquals(listOf("A", "B"), joined.credits.filter { it.role == CreditRole.ARTIST }.map { it.name })
+
+        val single = map("ARTIST" to listOf("Solo"), "ARTISTS" to listOf(" "))
+        assertEquals(listOf("Solo"), single.artists)
+        assertEquals("Solo", single.displayArtist)
+
+        val multi = map("ARTIST" to listOf("A", "B"))
+        assertEquals(listOf("A", "B"), multi.artists)
+        assertEquals(null, multi.displayArtist)
     }
 }

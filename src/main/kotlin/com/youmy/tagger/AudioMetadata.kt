@@ -127,7 +127,10 @@ data class AudioTagData(
     val sortTitle: String? = null,
     val album: String? = null,
     val sortAlbum: String? = null,
+    /** Individual artists: the dedicated `ARTISTS` tag when present, otherwise the plain artist tag values. */
     val artists: List<String> = emptyList(),
+    /** Artist credit exactly as tagged (e.g. "A feat. B"); null when the plain artist tag is absent or multi-valued. */
+    val displayArtist: String? = null,
     val albumArtists: List<String> = emptyList(),
     val credits: List<CreditEntry> = emptyList(),
     val genres: List<String> = emptyList(),
