@@ -6,7 +6,7 @@
 
 ## 核心特性
 
-- **主流格式覆盖**：MP3（`ID3v2.2 / 2.3 / 2.4` + `ID3v1` + `Xing/VBRI`）、FLAC、Ogg Vorbis、Ogg Opus、MP4 / M4A（`AAC` / `ALAC`）、WAV（`RIFF/INFO` + `ID3`）以及 DSF。
+- **主流格式覆盖**：MP3（`ID3v2.2 / 2.3 / 2.4` + `ID3v1` + `Xing/VBRI`）、FLAC、Ogg Vorbis、Ogg Opus、Ogg FLAC、MP4 / M4A（`AAC` / `ALAC`）、裸 AAC（`ADTS`）、WAV（`RIFF/INFO` + `ID3`，含 `RF64` / `BW64`）以及 DSF。
 - **Magic-byte 优先识别**：优先根据文件头 Magic-byte 判断容器格式，扩展名作为回退策略。
 - **完整元数据模型**：支持多值艺术家与流派、参与者角色、ReplayGain、MusicBrainz ID、内嵌封及内嵌歌词。
 - **安全边界控制**：基于 `FileChannel` 与严格尺寸上限解析，遇到畸形或超大文件时通过 `TagWarning` 降级报告，避免 OOM 或崩溃。

@@ -6,7 +6,7 @@ A lightweight, pure-Kotlin JVM audio metadata reading library with zero external
 
 ## Features
 
-- **Format coverage**: MP3 (`ID3v2.2 / 2.3 / 2.4` + `ID3v1` + `Xing/VBRI`), FLAC, Ogg Vorbis, Ogg Opus, MP4 / M4A (`AAC` / `ALAC`), WAV (`RIFF/INFO` + `ID3`), and DSF.
+- **Format coverage**: MP3 (`ID3v2.2 / 2.3 / 2.4` + `ID3v1` + `Xing/VBRI`), FLAC, Ogg Vorbis, Ogg Opus, Ogg FLAC, MP4 / M4A (`AAC` / `ALAC`), raw AAC (`ADTS`), WAV (`RIFF/INFO` + `ID3`, including `RF64` / `BW64`), and DSF.
 - **Magic-byte detection**: Detects containers from header bytes first, with file-extension fallback.
 - **Rich metadata**: Multi-value artists/genres, credits & contributor roles, ReplayGain, MusicBrainz IDs, embedded pictures, and embedded lyrics.
 - **Safe bounded parsing**: Uses `FileChannel` with strict size caps so malformed files emit `TagWarning` entries instead of crashing or exhausting memory.
