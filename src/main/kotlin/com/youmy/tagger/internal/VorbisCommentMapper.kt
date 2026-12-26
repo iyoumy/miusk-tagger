@@ -75,7 +75,9 @@ internal object VorbisCommentMapper {
         options: ReadOptions,
         warnings: MutableList<TagWarning>,
     ): AudioTagData {
+        val mapped = mutableSetOf("LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS", "R128_TRACK_GAIN", "R128_ALBUM_GAIN")
         fun first(vararg keys: String): String? {
+            mapped.addAll(keys)
             for (k in keys) {
                 val v = comments[k]?.firstOrNull { it.isNotBlank() }?.trim()
                 if (!v.isNullOrEmpty()) return v
@@ -85,6 +87,7 @@ internal object VorbisCommentMapper {
 
         fun all(vararg keys: String): List<String> {
             val out = mutableListOf<String>()
+            mapped.addAll(keys)
             for (k in keys) {
                 comments[k]?.forEach { raw ->
                     val trimmed = raw.trim()
@@ -169,9 +172,7 @@ internal object VorbisCommentMapper {
             }
         }
 
-        val filteredRaw = comments.filterKeys { it != "METADATA_BLOCK_PICTURE" }
-
-        return AudioTagData(
+        val tags = AudioTagData(
             title = first("TITLE"),
             sortTitle = first("TITLESORT"),
             album = first("ALBUM"),
@@ -205,7 +206,13 @@ internal object VorbisCommentMapper {
             ),
             pictures = pictures,
             lyrics = lyrics,
-            rawTags = filteredRaw,
         )
+        val text = TextTags(options, warnings)
+        for ((key, values) in comments) {
+            if (key == "METADATA_BLOCK_PICTURE" || key == "COVERART" || key == "COVERARTMIME") continue
+            if (key !in mapped || key == "LANGUAGE") text.field(key, values)
+            text.raw(key, values)
+        }
+        return text.applyTo(tags)
     }
 }

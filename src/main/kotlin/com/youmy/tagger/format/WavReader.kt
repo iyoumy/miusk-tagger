@@ -10,6 +10,7 @@ import com.youmy.tagger.ReadOptions
 import com.youmy.tagger.TagWarning
 import com.youmy.tagger.internal.ChannelReader
 import com.youmy.tagger.internal.TagParsingUtils
+import com.youmy.tagger.internal.TextTags
 import java.nio.channels.FileChannel
 
 internal object WavReader : AudioFormatReader {
@@ -46,6 +47,7 @@ internal object WavReader : AudioFormatReader {
         var dataSize = 0L
         var ds64DataSize: Long? = null
         var id3Tags: AudioTagData? = null
+        val text = TextTags(options, warnings)
         val infoMap = linkedMapOf<String, String>()
 
         var chunksRead = 0
@@ -94,7 +96,7 @@ internal object WavReader : AudioFormatReader {
                 "LIST" -> if (chunkSize >= 4L) {
                     val listType = ChannelReader.readAt(channel, dataStart, 4)
                     if (ChannelReader.matchesAscii(listType, 0, "INFO")) {
-                        parseListInfo(channel, dataStart + 4L, chunkEnd, infoMap)
+                        parseListInfo(channel, dataStart + 4L, chunkEnd, infoMap, text)
                     }
                 }
             }
@@ -110,7 +112,10 @@ internal object WavReader : AudioFormatReader {
         }
         val bitrateKbps = if (byteRate > 0L) ((byteRate * 8L) / 1000L).toInt() else 0
 
-        val base = id3Tags ?: AudioTagData()
+        val id3 = id3Tags ?: AudioTagData()
+        id3.customTags.forEach { (key, values) -> text.field(key, values) }
+        id3.rawTags.forEach { (key, values) -> text.raw(key, values) }
+        val base = text.applyTo(id3)
         val (infoTrack, infoTrackTotal) = TagParsingUtils.parseFraction(infoMap["ITRK"] ?: infoMap["IPRT"])
         val tags = base.copy(
             title = base.title ?: infoMap["INAM"],
@@ -156,6 +161,7 @@ internal object WavReader : AudioFormatReader {
         start: Long,
         end: Long,
         out: MutableMap<String, String>,
+        text: TextTags,
     ) {
         var pos = start
         var itemsRead = 0
@@ -171,7 +177,14 @@ internal object WavReader : AudioFormatReader {
             if (size in 1L..65536L) {
                 val bytes = ChannelReader.readAt(channel, valueStart, size.toInt())
                 val decoded = TagParsingUtils.decodeText(bytes, charset = Charsets.UTF_8).trim()
-                if (decoded.isNotEmpty()) out[key] = decoded
+                if (decoded.isNotEmpty()) {
+                    val values = listOf(decoded)
+                    text.raw(key, values)
+                    when (key) {
+                        "INAM", "IART", "IPRD", "IGNR", "ICRD", "ICMT", "ITRK", "IPRT" -> out[key] = decoded
+                        else -> text.native(key, values)
+                    }
+                }
             }
             pos = valueEnd + (size and 1L)
         }
