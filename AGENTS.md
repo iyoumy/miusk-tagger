@@ -2,7 +2,7 @@
 
 ## 定位
 
-`miusk-tagger` 是纯 Kotlin JVM 音频元数据引擎，零外部运行时依赖。它既是 `Miusk` 的 Gradle 子模块，也是独立的 Git Submodule 仓库 `imoyy/miusk-tagger`。
+`miusk-tagger` 是纯 Kotlin JVM 音频元数据引擎，零外部运行时依赖。它既是 `Miusk` 的 Gradle 子模块，也是独立的 Git Submodule 仓库 `iyoumy/miusk-tagger`。
 
 ## 目录结构
 
@@ -28,20 +28,22 @@ miusk-tagger/
 从主仓库根目录执行：
 
 ```bash
-./gradlew :miusk-tagger:compileKotlin --no-daemon      # 作为主项目子模块编译
-./gradlew -p miusk-tagger compileKotlin --no-daemon    # 独立模式编译校验
+sh ./gradlew :miusk-tagger:compileKotlin --no-daemon      # 作为主项目子模块编译
+sh ./gradlew -p miusk-tagger test --no-daemon             # 独立模式测试
+sh ./gradlew :miusk-tagger:test --no-daemon               # 主项目中的标签库测试
 ```
 
 ## 开发红线
 
 1. **零外部运行时依赖**
-   只使用 Kotlin 标准库和 JDK 标准 API。禁止引入 Ktor、Exposed、SLF4J、序列化框架或 `java.awt.ImageIO`。图片尺寸解析统一走 `ImageSniffer`。
+   只使用 Kotlin 标准库和 JDK 标准 API。禁止引入 Ktor、Exposed、SLF4J、序列化框架或 `javax.imageio.ImageIO`。图片尺寸解析统一走 `ImageSniffer`。
 2. **禁止在 `build.gradle.kts` 硬编码版本**
    依赖和插件版本统一写在 `gradle/libs.versions.toml`。调整 Kotlin 版本时，同步保持与根仓库 `gradle/libs.versions.toml` 一致，防止子模块模式和独立模式构建不一致。
 3. **二进制解析必须做边界保护**
    文件内读出的任意长度、偏移、帧数都不可信，必须先对照剩余字节和上限做校验。封面尺寸受 `ReadOptions.maxPictureBytes` 限制。遇到损坏帧或截断块时写入 `TagWarning` 并降级跳过，不得抛 OOM 或陷入死循环。
 4. **格式探测与复用规则**
-   - `DefaultAudioTagger` 优先读文件头 32 字节匹配 Magic-byte，匹配不到再按扩展名回退。`Mp3Reader` 必须排在最后，避免裸帧同步误判其他格式。
+   - `DefaultAudioTagger` 读取文件头最多 32 字节。如有前置 ID3v2，先在标签后探测 FLAC 和 ADTS，再按文件头、扩展名依次回退。`Mp3Reader` 必须排在最后，避免裸帧同步误判其他格式。
+   - 调整探测逻辑时在 `AudioTaggerDispatchTest` 通过 `MiuskTagger.read` 验证分派。新增扩展名时同步检查 `supportedExtensions`，主项目扫描器用它筛选文件。
    - ID3v1、ID3v2 与 WAV RIFF INFO 文本统一走 `TagParsingUtils.decodeText`，按协议声明的字符集直接解码（不做非标准旧编码猜测回退）。
    - FLAC 与 Ogg 共用 `VorbisCommentMapper`、`FlacPictureBlockParser` 和 `FlacStreamInfo`；MP3、ADTS、WAV、DSF 共用 `Id3v2Parser`。不要复制粘贴解析逻辑。
 5. **只读与写回边界**

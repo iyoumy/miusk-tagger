@@ -8,8 +8,8 @@
 
 - **主流格式覆盖**：MP3（`ID3v2.2 / 2.3 / 2.4` + `ID3v1` + `Xing/VBRI`）、FLAC、Ogg Vorbis、Ogg Opus、Ogg FLAC、MP4 / M4A（`AAC` / `ALAC`）、裸 AAC（`ADTS`）、WAV（`RIFF/INFO` + `ID3`，含 `RF64` / `BW64`）以及 DSF。
 - **Magic-byte 优先识别**：优先根据文件头 Magic-byte 判断容器格式，扩展名作为回退策略。
-- **完整元数据模型**：支持多值艺术家与流派、参与者角色、ReplayGain、MusicBrainz ID、内嵌封及内嵌歌词。
-- **安全边界控制**：基于 `FileChannel` 与严格尺寸上限解析，遇到畸形或超大文件时通过 `TagWarning` 降级报告，避免 OOM 或崩溃。
+- **完整元数据模型**：支持多值艺术家与流派、参与者角色、ReplayGain、MusicBrainz ID、内嵌封面及内嵌歌词。
+- **读取限制**：通过 `ReadOptions` 控制封面和歌词读取，单张封面默认上限为 16 MiB。
 
 ## 使用示例
 
@@ -21,6 +21,8 @@ val result = MiuskTagger.read(Path.of("/path/to/track.flac"))
 println("${result.tags.title} - ${result.tags.artists.joinToString(" / ")}")
 println("${result.properties.codec} ${result.properties.sampleRate}Hz ${result.properties.durationMs}ms")
 ```
+
+可恢复的解析问题见 `result.warnings`。空文件或无法匹配读取器时，`MiuskTagger.read` 会抛出 `UnsupportedAudioFormatException`。
 
 ## 路线图
 
