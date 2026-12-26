@@ -26,5 +26,4 @@ println("${result.properties.codec} ${result.properties.sampleRate}Hz ${result.p
 
 ## 路线图
 
-- 第一阶段（当前）：高性能只读元数据与音频技术参数解析引擎。
-- 第二阶段（规划）：基于 `AudioMetadataWriter`（`TagWriteContract.kt`）的安全原子标签写回实现。
+- SafeTagWriter 支持标准 FLAC、MP3（ID3v2.3/2.4）与 RIFF WAV。使用 SafeTagWriter.prepare(path, patch).use { it.commit() }，同目录保留 .miusk-*.bak，可通过 it.backup 获取路径。下游失败时调用 it.rollback()。不支持的结构、回读不符、全量清空、ReplayGain 和 MusicBrainz 修改会被拒绝。图片和歌词为整组替换，各支持一张正面封面和一份纯文本或 LRC。

@@ -26,5 +26,4 @@ Check `result.warnings` for recoverable parsing issues. `MiuskTagger.read` throw
 
 ## Roadmap
 
-- Phase 1 (current): Read-only metadata & technical properties engine.
-- Phase 2 (planned): Safe atomic write-back implementation for `AudioMetadataWriter` (`TagWriteContract.kt`).
+- SafeTagWriter supports standard FLAC, MP3 (ID3v2.3/2.4) and RIFF WAV. Use SafeTagWriter.prepare(path, patch).use { it.commit() } to retain a sibling .miusk-*.bak and inspect it.backup. Call it.rollback() on downstream failure. Unsupported layouts, unverified values, clearExisting, ReplayGain and MusicBrainz edits fail closed. Pictures and lyrics replace their whole set (one front image and one plain or LRC text supported).

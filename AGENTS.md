@@ -47,7 +47,7 @@ sh ./gradlew :miusk-tagger:test --no-daemon               # 主项目中的标�
    - ID3v1、ID3v2 与 WAV RIFF INFO 文本统一走 `TagParsingUtils.decodeText`，按协议声明的字符集直接解码（不做非标准旧编码猜测回退）。
    - FLAC 与 Ogg 共用 `VorbisCommentMapper`、`FlacPictureBlockParser` 和 `FlacStreamInfo`；MP3、ADTS、WAV、DSF 共用 `Id3v2Parser`。不要复制粘贴解析逻辑。
 5. **只读与写回边界**
-   当前阶段只实现读取能力。后续实现 `AudioMetadataWriter` 时必须沿用 `TagWriteContract.kt` 的契约，并采用临时文件写入、回读校验、原子替换的流程，严禁直接原地覆盖音频文件。
+   维护 SafeTagWriter 及其他 `AudioMetadataWriter` 时必须沿用 `TagWriteContract.kt` 的契约，并采用临时文件写入、回读校验、原子替换的流程，严禁直接原地覆盖音频文件。
 
 ## 与主仓库协作
 

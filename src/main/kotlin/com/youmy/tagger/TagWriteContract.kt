@@ -3,7 +3,7 @@ package com.youmy.tagger
 import java.nio.file.Path
 
 /**
- * Forward-compatible write contract for Phase 2 (safe atomic metadata write-back).
+ * Atomic metadata write-back. An empty string clears a text field.
  * Null properties mean "leave unchanged"; non-null empty lists clear that multi-valued field.
  */
 data class TagWritePatch(
@@ -30,6 +30,7 @@ data class TagWritePatch(
     val pictures: List<EmbeddedPicture>? = null,
     val lyrics: List<EmbeddedLyrics>? = null,
     val clearExisting: Boolean = false,
+    val clearNumbers: Set<NumberTag> = emptySet(),
 )
 
 class TagWriteException(
@@ -42,3 +43,5 @@ interface AudioMetadataWriter {
 
     fun write(path: Path, patch: TagWritePatch)
 }
+
+enum class NumberTag { TRACK, TRACK_TOTAL, DISC, DISC_TOTAL, BPM }
