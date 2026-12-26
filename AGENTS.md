@@ -25,11 +25,11 @@ miusk-tagger/
 
 ## 构建与校验命令
 
-从主仓库根目录执行，Windows 下把 `bash ./gradlew` 换成 `.\gradlew.bat`：
+从主仓库根目录执行：
 
 ```bash
-bash ./gradlew :miusk-tagger:compileKotlin --no-daemon      # 作为主项目子模块编译
-bash ./gradlew -p miusk-tagger compileKotlin --no-daemon    # 独立模式编译校验
+./gradlew :miusk-tagger:compileKotlin --no-daemon      # 作为主项目子模块编译
+./gradlew -p miusk-tagger compileKotlin --no-daemon    # 独立模式编译校验
 ```
 
 ## 开发红线
