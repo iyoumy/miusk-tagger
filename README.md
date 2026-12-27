@@ -24,6 +24,14 @@ println("${result.properties.codec} ${result.properties.sampleRate}Hz ${result.p
 
 Check `result.warnings` for recoverable parsing issues. `MiuskTagger.read` throws `UnsupportedAudioFormatException` for empty files or when no reader matches.
 
+## Text metadata
+
+`AudioTagData` includes artist and album artist sort names, ISRC, label, catalog number, copyright, language, release country and type, barcode, mood, AcoustID and encoder. Each scalar uses the first nonblank value. Available fields depend on the container.
+
+`customTags` holds unmapped text values in file order. For example, ID3 `TXXX:MY_TAG`, Vorbis `MY_TAG`, MP4 iTunes freeform `MY_TAG` and indexed MP4 `mdta` text all expose `customTags["MY_TAG"]`. Names are uppercased. Other MP4 freeform vendors retain a `VENDOR:NAME` prefix. WAV INFO uses four-character keys.
+
+`rawTags` exposes selected format-specific text keys for diagnostics. It cannot reconstruct a file. Both maps default to enabled. Set `ReadOptions(readRawTags = false)` or `readCustomTags = false` independently. The default limits are 256 distinct custom keys (`maxCustomTagCount`) and 1 MiB of UTF-8 keys and values per map (`maxTextBytes`). Check for `TEXT_TAG_LIMIT` before treating a missing field as deleted. These limits govern map output only.
+
 ## Roadmap
 
 - SafeTagWriter supports standard FLAC, MP3 (ID3v2.3/2.4) and RIFF WAV. Use SafeTagWriter.prepare(path, patch).use { it.commit() } to retain a sibling .miusk-*.bak and inspect it.backup. Call it.rollback() on downstream failure. Unsupported layouts, unverified values, clearExisting, ReplayGain and MusicBrainz edits fail closed. Pictures and lyrics replace their whole set (one front image and one plain or LRC text supported).

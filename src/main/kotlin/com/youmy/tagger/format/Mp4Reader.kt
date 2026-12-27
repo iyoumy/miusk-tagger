@@ -20,6 +20,7 @@ import com.youmy.tagger.internal.ChannelReader
 import com.youmy.tagger.internal.FlacStreamInfo
 import com.youmy.tagger.internal.ImageSniffer
 import com.youmy.tagger.internal.TagParsingUtils
+import com.youmy.tagger.internal.TextTags
 import java.nio.channels.FileChannel
 
 internal object Mp4Reader : AudioFormatReader {
@@ -144,14 +145,35 @@ internal object Mp4Reader : AudioFormatReader {
         if (metaContainer != null && metaContainer.payloadSize > 4L) {
             // 'meta' is a FullBox: skip 4-byte version + flags before scanning children.
             val metaChildren = listBoxes(channel, metaContainer.payloadOffset + 4L, metaContainer.endOffset)
+            val keys = metaChildren.firstOrNull { it.type == "keys" }?.let {
+                readMp4MetadataKeys(channel, it.payloadOffset, it.payloadSize, warnings)
+            }
             val ilst = metaChildren.firstOrNull { it.type == "ilst" }
             if (ilst != null) {
+                var textBytes = 0L
                 for (item in listBoxes(channel, ilst.payloadOffset, ilst.endOffset)) {
                     if (item.payloadSize > MAX_METADATA_BOX_BYTES.toLong()) {
                         warnings += TagWarning("MP4_ATOM_TOO_LARGE", "MP4 atom '${item.type}' skipped (${item.payloadSize} bytes)")
                         continue
                     }
-                    builder.consumeItem(channel, item)
+                    if (item.type != "covr") {
+                        textBytes += item.payloadSize
+                        if (textBytes > MAX_METADATA_BOX_BYTES) {
+                            warnings += TagWarning("MP4_TEXT_LIMIT", "Cumulative MP4 metadata size exceeded")
+                            break
+                        }
+                    }
+                    if (keys != null && item.type.first().code == 0) {
+                        val index = item.type.fold(0) { n, c -> (n shl 8) or c.code }
+                        val key = keys[index]
+                        if (key == null) {
+                            warnings += TagWarning("INVALID_MP4_KEY_INDEX", "Unknown metadata key index $index")
+                            continue
+                        }
+                        builder.consumeItem(channel, item, key)
+                    } else {
+                        builder.consumeItem(channel, item)
+                    }
                 }
             }
         }
@@ -269,7 +291,7 @@ internal object Mp4Reader : AudioFormatReader {
         private val options: ReadOptions,
         private val warnings: MutableList<TagWarning>,
     ) {
-        private val rawTags = linkedMapOf<String, MutableList<String>>()
+        private val textTags = TextTags(options, warnings)
         private val artists = mutableListOf<String>()
         private val individualArtists = mutableListOf<String>()
         private val albumArtists = mutableListOf<String>()
@@ -303,22 +325,41 @@ internal object Mp4Reader : AudioFormatReader {
         private var mbReleaseId: String? = null
         private var mbReleaseGroupId: String? = null
 
-        fun consumeItem(channel: FileChannel, item: Box) {
+        fun consumeItem(channel: FileChannel, item: Box, indexedKey: String? = null) {
             val children = listBoxes(channel, item.payloadOffset, item.endOffset)
-            if (item.type == "----") {
-                val nameBox = children.firstOrNull { it.type == "name" } ?: return
-                val nameBytes = ChannelReader.readAt(channel, nameBox.payloadOffset + 4L, (nameBox.payloadSize - 4L).toInt().coerceAtLeast(0))
-                val key = String(nameBytes, Charsets.UTF_8).trim().uppercase()
-                val values = children.filter { it.type == "data" }
-                    .mapNotNull { readTextDataBox(channel, it) }
-                if (key.isNotEmpty() && values.isNotEmpty()) {
-                    consumeFreeform(key, values)
+            val dataBoxes = children.filter { it.type == "data" }
+            if (dataBoxes.isEmpty()) return
+
+            if (indexedKey != null || item.type == "----") {
+                fun name(box: Box): String? {
+                    if (box.payloadSize !in 5L..4100L) return null
+                    val bytes = ChannelReader.readAt(channel, box.payloadOffset + 4, box.payloadSize.toInt() - 4)
+                    return String(bytes, Charsets.UTF_8).trim().ifEmpty { null }
+                }
+                val key = indexedKey ?: children.firstOrNull { it.type == "name" }?.let(::name) ?: return
+                val meanBox = children.firstOrNull { it.type == "mean" }
+                val mean = if (meanBox == null) null else name(meanBox) ?: return
+                val values = dataBoxes.mapNotNull { readTextDataBox(channel, it, allowImplicit = indexedKey == null) }
+                if (values.isEmpty()) return
+                val normalized = key.uppercase()
+                if (mean != null && !mean.equals("com.apple.iTunes", ignoreCase = true)) {
+                    textTags.raw("----:$mean:$normalized", values)
+                    textTags.field("$mean:$normalized", values)
+                } else {
+                    textTags.raw(if (indexedKey == null) "----:$normalized" else "mdta:$key", values)
+                    val field = if (indexedKey == null) normalized else when (normalized) {
+                        "COM.APPLE.QUICKTIME.TITLE" -> "TITLE"
+                        "COM.APPLE.QUICKTIME.ARTIST" -> "ARTIST"
+                        "COM.APPLE.QUICKTIME.ALBUM" -> "ALBUM"
+                        "COM.APPLE.QUICKTIME.GENRE" -> "GENRE"
+                        "COM.APPLE.QUICKTIME.COMMENT" -> "COMMENT"
+                        "COM.APPLE.QUICKTIME.COPYRIGHT" -> "COPYRIGHT"
+                        else -> normalized
+                    }
+                    consumeTextField(field, values)
                 }
                 return
             }
-
-            val dataBoxes = children.filter { it.type == "data" }
-            if (dataBoxes.isEmpty()) return
 
             when (item.type) {
                 "covr" -> if (options.readPictures) {
@@ -384,54 +425,82 @@ internal object Mp4Reader : AudioFormatReader {
                         bpm = ChannelReader.readUInt16BE(bytes, 0).takeIf { it > 0 }
                     }
                 }
-                "©nam" -> readFirstText(channel, dataBoxes)?.let { title = it; recordRaw(item.type, listOf(it)) }
+                "soar", "soaa", "cprt", "©cpy", "©too" -> {
+                    val values = dataBoxes.mapNotNull { readTextDataBox(channel, it) }
+                    textTags.native(item.type, values)
+                    textTags.raw(item.type, values)
+                }
+                "©nam" -> readFirstText(channel, dataBoxes)?.let { title = it; textTags.raw(item.type, listOf(it)) }
                 "sonm" -> readFirstText(channel, dataBoxes)?.let { sortTitle = it }
-                "©alb" -> readFirstText(channel, dataBoxes)?.let { album = it; recordRaw(item.type, listOf(it)) }
+                "©alb" -> readFirstText(channel, dataBoxes)?.let { album = it; textTags.raw(item.type, listOf(it)) }
                 "soal" -> readFirstText(channel, dataBoxes)?.let { sortAlbum = it }
                 "©ART" -> {
                     val vals = dataBoxes.mapNotNull { readTextDataBox(channel, it) }
-                    recordRaw(item.type, vals)
+                    textTags.raw(item.type, vals)
                     artists += vals
                 }
                 "aART" -> {
                     val vals = dataBoxes.mapNotNull { readTextDataBox(channel, it) }
-                    recordRaw(item.type, vals)
+                    textTags.raw(item.type, vals)
                     albumArtists += vals
                 }
                 "©wrt" -> {
                     val vals = dataBoxes.mapNotNull { readTextDataBox(channel, it) }
-                    recordRaw(item.type, vals)
+                    textTags.raw(item.type, vals)
                     vals.forEach { credits += CreditEntry(it, CreditRole.COMPOSER) }
                 }
                 "©gen" -> {
                     val vals = dataBoxes.mapNotNull { readTextDataBox(channel, it) }
-                    recordRaw(item.type, vals)
+                    textTags.raw(item.type, vals)
                     genres += vals
                 }
-                "©day" -> readFirstText(channel, dataBoxes)?.let { releaseDate = it; recordRaw(item.type, listOf(it)) }
+                "©day" -> readFirstText(channel, dataBoxes)?.let { releaseDate = it; textTags.raw(item.type, listOf(it)) }
                 "©cmt" -> readFirstText(channel, dataBoxes)?.let { comment = it }
                 "©grp" -> readFirstText(channel, dataBoxes)?.let { grouping = it }
                 "©lyr" -> if (options.readLyrics) {
-                    readFirstText(channel, dataBoxes)?.let { text ->
-                        val synced = TagParsingUtils.detectSyncedLyrics(text)
-                        lyrics += EmbeddedLyrics(
-                            language = "und",
-                            description = null,
-                            text = text,
-                            isSynced = synced,
-                            format = if (synced) LyricsFormat.LRC else LyricsFormat.PLAIN,
-                        )
-                    }
+                    readFirstText(channel, dataBoxes)?.let(::addLyrics)
                 }
             }
         }
 
-        private fun consumeFreeform(key: String, values: List<String>) {
-            recordRaw("----:$key", values)
+        private fun addLyrics(text: String) {
+            val synced = TagParsingUtils.detectSyncedLyrics(text)
+            lyrics += EmbeddedLyrics(
+                language = "und",
+                text = text,
+                isSynced = synced,
+                format = if (synced) LyricsFormat.LRC else LyricsFormat.PLAIN,
+            )
+        }
+
+        private fun consumeTextField(key: String, values: List<String>) {
             val first = values.first()
             when (key) {
+                "TITLE" -> title = first
+                "TITLESORT", "TITLE_SORT" -> sortTitle = first
+                "ALBUM" -> album = first
+                "ALBUMSORT", "ALBUM_SORT" -> sortAlbum = first
+                "ARTIST" -> artists += values
+                "ALBUM ARTIST", "ALBUM_ARTIST", "ALBUMARTIST" -> albumArtists += values
+                "GENRE" -> genres += values
+                "DATE", "YEAR" -> releaseDate = first
+                "COMMENT", "DESCRIPTION" -> comment = first
+                "GROUPING" -> grouping = first
+                "BPM" -> bpm = first.toIntOrNull()?.takeIf { it > 0 }
+                "COMPILATION" -> isCompilation = TagParsingUtils.parseBoolFlag(first)
+                "TRACK", "TRACKNUMBER" -> {
+                    val (number, total) = TagParsingUtils.parseFraction(first)
+                    trackNumber = number
+                    trackTotal = total ?: trackTotal
+                }
+                "DISC", "DISCNUMBER" -> {
+                    val (number, total) = TagParsingUtils.parseFraction(first)
+                    discNumber = number
+                    discTotal = total ?: discTotal
+                }
+                "TRACKTOTAL", "TOTALTRACKS" -> trackTotal = first.toIntOrNull()?.takeIf { it > 0 }
+                "DISCTOTAL", "TOTALDISCS" -> discTotal = first.toIntOrNull()?.takeIf { it > 0 }
                 "ARTISTS" -> individualArtists += values
-                "ALBUM ARTIST" -> albumArtists += values
                 "REPLAYGAIN_TRACK_GAIN" -> rgTrackGain = TagParsingUtils.parseReplayGainDb(first)
                 "REPLAYGAIN_TRACK_PEAK" -> rgTrackPeak = TagParsingUtils.parseDoubleSafe(first)
                 "REPLAYGAIN_ALBUM_GAIN" -> rgAlbumGain = TagParsingUtils.parseReplayGainDb(first)
@@ -448,6 +517,9 @@ internal object Mp4Reader : AudioFormatReader {
                 "ARRANGER" -> values.forEach { credits += CreditEntry(it, CreditRole.ARRANGER) }
                 "CONDUCTOR" -> values.forEach { credits += CreditEntry(it, CreditRole.CONDUCTOR) }
                 "MIXER" -> values.forEach { credits += CreditEntry(it, CreditRole.MIXER) }
+                "COMPOSER" -> values.forEach { credits += CreditEntry(it, CreditRole.COMPOSER) }
+                "LYRICS" -> if (options.readLyrics) addLyrics(first)
+                else -> textTags.field(key, values)
             }
         }
 
@@ -457,19 +529,22 @@ internal object Mp4Reader : AudioFormatReader {
             return ChannelReader.readAt(channel, dataBox.payloadOffset + 8L, len)
         }
 
-        private fun readTextDataBox(channel: FileChannel, dataBox: Box): String? {
+        private fun readTextDataBox(channel: FileChannel, dataBox: Box, allowImplicit: Boolean = true): String? {
+            if (dataBox.payloadSize <= 8) return null
+            val header = ChannelReader.readAt(channel, dataBox.payloadOffset, 4)
+            if (header.size < 4) return null
+            val charset = when (ChannelReader.readUInt32BE(header, 0)) {
+                0L -> if (allowImplicit) Charsets.UTF_8 else return null
+                1L -> Charsets.UTF_8
+                2L -> Charsets.UTF_16
+                else -> return null
+            }
             val bytes = readRawDataPayload(channel, dataBox) ?: return null
-            return String(bytes, Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
+            return String(bytes, charset).trim().takeIf { it.isNotEmpty() }
         }
 
         private fun readFirstText(channel: FileChannel, dataBoxes: List<Box>): String? =
             dataBoxes.firstNotNullOfOrNull { readTextDataBox(channel, it) }
-
-        private fun recordRaw(key: String, values: List<String>) {
-            if (values.isNotEmpty()) {
-                rawTags.getOrPut(key) { mutableListOf() } += values
-            }
-        }
 
         fun build(): AudioTagData {
             // ARTISTS lists individual names while the main artist field is often one joined credit; never merge them.
@@ -481,7 +556,7 @@ internal object Mp4Reader : AudioFormatReader {
                 addAll(credits)
             }.distinct()
 
-            return AudioTagData(
+            val tags = AudioTagData(
                 title = title,
                 sortTitle = sortTitle,
                 album = album,
@@ -519,8 +594,8 @@ internal object Mp4Reader : AudioFormatReader {
                 ),
                 pictures = pictures,
                 lyrics = lyrics,
-                rawTags = rawTags,
             )
+            return textTags.applyTo(tags)
         }
     }
 }

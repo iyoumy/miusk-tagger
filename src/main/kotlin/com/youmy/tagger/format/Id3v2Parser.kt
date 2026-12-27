@@ -15,6 +15,7 @@ import com.youmy.tagger.internal.ChannelReader
 import com.youmy.tagger.internal.ImageSniffer
 import com.youmy.tagger.internal.PICTURE_LINK_MIME
 import com.youmy.tagger.internal.TagParsingUtils
+import com.youmy.tagger.internal.TextTags
 import java.nio.channels.FileChannel
 
 internal data class Id3v2ParseResult(
@@ -219,7 +220,7 @@ internal object Id3v2Parser {
         private val options: ReadOptions,
         private val warnings: MutableList<TagWarning>,
     ) {
-        private val rawTags = linkedMapOf<String, MutableList<String>>()
+        private val textTags = TextTags(options, warnings)
         private val artists = mutableListOf<String>()
         private val individualArtists = mutableListOf<String>()
         private val albumArtists = mutableListOf<String>()
@@ -260,86 +261,86 @@ internal object Id3v2Parser {
             when (frameId) {
                 "TIT2", "TT2" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     if (title == null) title = values.firstOrNull()
                 }
                 "TSOT" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     if (sortTitle == null) sortTitle = values.firstOrNull()
                 }
                 "TALB", "TAL" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     if (album == null) album = values.firstOrNull()
                 }
                 "TSOA" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     if (sortAlbum == null) sortAlbum = values.firstOrNull()
                 }
                 "TPE1", "TP1" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     artists += values
                 }
                 "TPE2", "TP2" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     albumArtists += values
                 }
                 "TCOM", "TCM" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     values.forEach { credits += CreditEntry(it, CreditRole.COMPOSER) }
                 }
                 "TEXT", "TXT" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     values.forEach { credits += CreditEntry(it, CreditRole.LYRICIST) }
                 }
                 "TPE3" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     values.forEach { credits += CreditEntry(it, CreditRole.CONDUCTOR) }
                 }
                 "TPE4" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     values.forEach { credits += CreditEntry(it, CreditRole.REMIXER) }
                 }
                 "TCON", "TCO" -> {
                     val values = decodeTextValues(bytes)
-                    recordRaw(frameId, values)
+                    textTags.raw(frameId, values)
                     values.forEach { genres += TagParsingUtils.resolveId3Genres(it) }
                 }
                 "TRCK", "TRK" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     val (num, total) = TagParsingUtils.parseFraction(first)
                     if (num != null) trackNumber = num
                     if (total != null) trackTotal = total
                 }
                 "TPOS", "TPA" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     val (num, total) = TagParsingUtils.parseFraction(first)
                     if (num != null) discNumber = num
                     if (total != null) discTotal = total
                 }
                 "TSST" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     if (discSubtitle == null) discSubtitle = first
                 }
                 "TDRC" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     if (releaseDate == null) releaseDate = first
                 }
                 "TYER", "TYE" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     if (yearOnly == null) yearOnly = first
                 }
                 "TDAT" -> {
@@ -348,23 +349,29 @@ internal object Id3v2Parser {
                 }
                 "TDOR", "TORY" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     if (originalDate == null) originalDate = first
                 }
                 "TBPM", "TBP" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     bpm = first.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }
                 }
                 "TCMP" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     isCompilation = TagParsingUtils.parseBoolFlag(first)
                 }
                 "TIT1" -> {
                     val first = decodeTextValues(bytes).firstOrNull() ?: return
-                    recordRaw(frameId, listOf(first))
+                    textTags.raw(frameId, listOf(first))
                     if (grouping == null) grouping = first
+                }
+                "TSOP", "TSO2", "TSRC", "TRC", "TPUB", "TPB", "TCOP", "TCR",
+                "TLAN", "TLA", "TMOO", "TENC", "TEN" -> {
+                    val values = decodeTextValues(bytes)
+                    textTags.native(frameId, values)
+                    textTags.raw(frameId, values)
                 }
                 "TIPL", "IPLS", "IPL" -> parseInvolvedPeople(bytes, isMusicians = false)
                 "TMCL" -> parseInvolvedPeople(bytes, isMusicians = true)
@@ -375,6 +382,9 @@ internal object Id3v2Parser {
                 "SYLT" -> if (options.readLyrics) parseSyncedLyrics(bytes)
                 "APIC" -> if (options.readPictures) parseApic(bytes)
                 "PIC" -> if (options.readPictures && majorVersion == 2) parsePicV22(bytes)
+                else -> if (options.readRawTags && frameId.startsWith('T')) {
+                    textTags.raw(frameId, decodeTextValues(bytes))
+                }
             }
         }
 
@@ -389,7 +399,7 @@ internal object Id3v2Parser {
                 addAll(credits)
             }.distinct()
 
-            return AudioTagData(
+            val tags = AudioTagData(
                 title = title,
                 sortTitle = sortTitle,
                 album = album,
@@ -428,8 +438,8 @@ internal object Id3v2Parser {
                 ),
                 pictures = pictures,
                 lyrics = lyrics,
-                rawTags = rawTags,
             )
+            return textTags.applyTo(tags)
         }
 
         private fun buildDateFromV23(year: String?, ddmm: String?): String? {
@@ -440,12 +450,6 @@ internal object Id3v2Parser {
                 return "$year-$month-$day"
             }
             return year
-        }
-
-        private fun recordRaw(key: String, values: List<String>) {
-            if (values.isNotEmpty()) {
-                rawTags.getOrPut(key) { mutableListOf() } += values
-            }
         }
 
         private fun decodeTextValues(bytes: ByteArray): List<String> {
@@ -560,7 +564,7 @@ internal object Id3v2Parser {
             if (desc.isEmpty() || values.isEmpty()) return
 
             val key = desc.uppercase()
-            recordRaw("TXXX:$key", values)
+            textTags.raw("TXXX:$key", values)
             val first = values.first()
 
             when (key) {
@@ -587,6 +591,7 @@ internal object Id3v2Parser {
                         format = if (synced) LyricsFormat.LRC else LyricsFormat.PLAIN,
                     )
                 }
+                else -> textTags.field(key, values)
             }
         }
 

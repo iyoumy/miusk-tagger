@@ -151,7 +151,23 @@ data class AudioTagData(
     val musicBrainz: MusicBrainzIds = MusicBrainzIds(),
     val pictures: List<EmbeddedPicture> = emptyList(),
     val lyrics: List<EmbeddedLyrics> = emptyList(),
+    /** Format-specific text keys, not a lossless representation of the file. */
     val rawTags: Map<String, List<String>> = emptyMap(),
+    /** Unmapped text fields with normalized keys and values in file order. */
+    val customTags: Map<String, List<String>> = emptyMap(),
+    val sortArtist: String? = null,
+    val sortAlbumArtist: String? = null,
+    val isrc: String? = null,
+    val label: String? = null,
+    val catalogNumber: String? = null,
+    val copyright: String? = null,
+    val language: String? = null,
+    val releaseCountry: String? = null,
+    val releaseType: String? = null,
+    val barcode: String? = null,
+    val mood: String? = null,
+    val acoustId: String? = null,
+    val encodedBy: String? = null,
 )
 
 data class TagWarning(
