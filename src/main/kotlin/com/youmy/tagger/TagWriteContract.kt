@@ -36,6 +36,7 @@ data class TagWritePatch(
 class TagWriteException(
     message: String,
     cause: Throwable? = null,
+    val code: String? = null,
 ) : RuntimeException(message, cause)
 
 interface AudioMetadataWriter {

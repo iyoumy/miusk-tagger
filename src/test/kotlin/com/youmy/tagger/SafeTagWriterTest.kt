@@ -74,4 +74,113 @@ class SafeTagWriterTest {
             assertTrue(Files.exists(it.backup))
         }
     }
+    private fun commPayload(language: String, description: String, text: String): ByteArray =
+        ByteBuilder()
+            .writeUInt8(0)
+            .writeAscii(language)
+            .writeAscii(description)
+            .writeUInt8(0)
+            .writeAscii(text)
+            .toByteArray()
+
+    private fun pcmFmtChunk(): ByteArray = ByteBuilder()
+        .writeAscii("fmt ")
+        .writeUInt32LE(16)
+        .writeUInt16LE(1)
+        .writeUInt16LE(2)
+        .writeUInt32LE(44100)
+        .writeUInt32LE(44100 * 4)
+        .writeUInt16LE(4)
+        .writeUInt16LE(16)
+        .toByteArray()
+
+    private fun wavWithId3(id3: ByteArray): ByteArray = buildWavFile(
+        listOf(pcmFmtChunk(), buildWavChunk("data", ByteArray(400)), buildWavChunk("id3 ", id3)),
+    )
+
+    @Test fun multipleOrDescribedCommFramesAreRejectedWithoutChanges() {
+        for (version in 3..4) {
+            val twoComments = buildId3v2Tag(version, frames = listOf(
+                buildId3v2Frame(version, "COMM", commPayload("eng", "", "Old")),
+                buildId3v2Frame(version, "COMM", commPayload("eng", "Extra", "Keep")),
+            )) + audio
+            sample("mp3", twoComments) { path ->
+                val error = assertFailsWith<TagWriteException> {
+                    SafeTagWriter.write(path, TagWritePatch(comment = "新备注"))
+                }
+                assertEquals("TAG_COMMENT_AMBIGUOUS", error.code)
+                assertContentEquals(twoComments, Files.readAllBytes(path))
+                assertEquals(1L, Files.list(path.parent).use { it.count() })
+                assertEquals("TAG_COMMENT_AMBIGUOUS", assertFailsWith<TagWriteException> {
+                    SafeTagWriter.validate(path, TagWritePatch(comment = "新备注"))
+                }.code)
+            }
+        }
+        val described = buildId3v2Tag(4, frames = listOf(
+            buildId3v2Frame(4, "COMM", commPayload("eng", "Extra", "Keep")),
+        )) + audio
+        sample("mp3", described) { path ->
+            val error = assertFailsWith<TagWriteException> {
+                SafeTagWriter.write(path, TagWritePatch(comment = "新备注"))
+            }
+            assertEquals("TAG_COMMENT_PROTECTED", error.code)
+            assertContentEquals(described, Files.readAllBytes(path))
+        }
+    }
+
+    @Test fun singlePlainCommentUsesSafeEncodingAndKeepsLanguage() {
+        for (version in 3..4) {
+            val bytes = buildId3v2Tag(version, frames = listOf(
+                buildId3v2Frame(version, "COMM", commPayload("eng", "", "Old")),
+            )) + audio
+            sample("mp3", bytes) { path ->
+                SafeTagWriter.write(path, TagWritePatch(comment = "新备注"))
+                val tags = MiuskTagger.read(path).tags
+                assertEquals("新备注", tags.comment)
+                val raw = Files.readAllBytes(path)
+                assertTrue(String(raw, Charsets.ISO_8859_1).contains("eng"))
+                assertFalse(String(raw, Charsets.ISO_8859_1).contains("und"))
+            }
+        }
+    }
+
+    @Test fun id3v23RejectsYearMonthInPreflightAndWriteButKeepsNormalDates() {
+        val v23 = buildId3v2Tag(3, frames = listOf(
+            buildId3v2Frame(3, "TIT2", ByteBuilder().writeUInt8(3).writeUtf8("Song").toByteArray()),
+        )) + audio
+        sample("mp3", v23) { path ->
+            val patch = TagWritePatch(releaseDate = "2005-06")
+            assertEquals("TAG_DATE_PRECISION", assertFailsWith<TagWriteException> {
+                SafeTagWriter.validate(path, patch)
+            }.code)
+            val error = assertFailsWith<TagWriteException> { SafeTagWriter.write(path, patch) }
+            assertEquals("TAG_DATE_PRECISION", error.code)
+            assertContentEquals(v23, Files.readAllBytes(path))
+
+            SafeTagWriter.write(path, TagWritePatch(releaseDate = "2005-06-12"))
+            assertEquals("2005-06-12", MiuskTagger.read(path).tags.releaseDate)
+            SafeTagWriter.write(path, TagWritePatch(releaseDate = "2005"))
+            assertEquals("2005", MiuskTagger.read(path).tags.releaseDate)
+        }
+        val v24 = buildId3v2Tag(4, frames = listOf(
+            buildId3v2Frame(4, "TIT2", ByteBuilder().writeUInt8(3).writeUtf8("Song").toByteArray()),
+        )) + audio
+        sample("mp3", v24) { path ->
+            SafeTagWriter.write(path, TagWritePatch(releaseDate = "2005-06"))
+            assertEquals("2005-06", MiuskTagger.read(path).tags.releaseDate)
+        }
+        val wav = wavWithId3(buildId3v2Tag(3, frames = listOf(
+            buildId3v2Frame(3, "TIT2", ByteBuilder().writeUInt8(3).writeUtf8("Song").toByteArray()),
+        )))
+        sample("wav", wav) { path ->
+            assertEquals("TAG_DATE_PRECISION", assertFailsWith<TagWriteException> {
+                SafeTagWriter.validate(path, TagWritePatch(releaseDate = "2005-06"))
+            }.code)
+            assertEquals("TAG_DATE_PRECISION", assertFailsWith<TagWriteException> {
+                SafeTagWriter.write(path, TagWritePatch(releaseDate = "2005-06"))
+            }.code)
+            assertContentEquals(wav, Files.readAllBytes(path))
+        }
+    }
+
 }

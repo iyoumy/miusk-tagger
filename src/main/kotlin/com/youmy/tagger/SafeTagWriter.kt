@@ -15,6 +15,19 @@ object SafeTagWriter : AudioMetadataWriter {
         prepare(path, patch).use { it.commit() }
     }
 
+    /** Preflight a patch without touching the source file or creating sibling backups. */
+    fun validate(path: Path, patch: TagWritePatch) = checkedWrite {
+        val source = path.toAbsolutePath().normalize()
+        require(Files.isRegularFile(source, NOFOLLOW_LINKS))
+        val ext = source.fileName.toString().substringAfterLast('.').lowercase()
+        require(ext in writableExtensions)
+        val edits = TagEdits(patch, AudioTagData())
+        when (ext) {
+            "mp3" -> RandomAccessFile(source.toFile(), "r").use { validateMp3Write(it, edits) }
+            "wav", "wave" -> RandomAccessFile(source.toFile(), "r").use { validateWaveWrite(it, edits) }
+        }
+    }
+
     /** Stage expensive copies outside the caller's transaction. Uncommitted stages are discarded. */
     fun prepare(path: Path, patch: TagWritePatch): PreparedWrite = checkedWrite {
         val source = path.toAbsolutePath().normalize()
@@ -113,6 +126,8 @@ class PreparedWrite internal constructor(
 
 private inline fun <T> checkedWrite(block: () -> T): T = try {
     block()
+} catch (e: TagWriteException) {
+    throw e
 } catch (e: Exception) {
     throw TagWriteException("Cannot safely write tags", e)
 }
