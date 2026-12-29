@@ -16,6 +16,44 @@ import com.youmy.tagger.internal.ImageSniffer
 import com.youmy.tagger.internal.PICTURE_LINK_MIME
 import com.youmy.tagger.internal.TagParsingUtils
 import java.nio.channels.FileChannel
+import java.nio.charset.Charset
+
+internal fun id3Charset(encoding: Int): Charset = when (encoding) {
+    0 -> Charsets.ISO_8859_1
+    1 -> Charsets.UTF_16
+    2 -> Charsets.UTF_16BE
+    3 -> Charsets.UTF_8
+    else -> Charsets.ISO_8859_1
+}
+
+internal fun findId3NullTerminator(bytes: ByteArray, start: Int, end: Int, encoding: Int): Int {
+    val isUtf16 = encoding == 1 || encoding == 2
+    var i = start
+    if (isUtf16) {
+        while (i + 1 < end) {
+            if (bytes[i].toInt() == 0 && bytes[i + 1].toInt() == 0) return i
+            i += 2
+        }
+    } else {
+        while (i < end) {
+            if (bytes[i].toInt() == 0) return i
+            i++
+        }
+    }
+    return -1
+}
+
+internal fun decodeId3Segment(bytes: ByteArray, start: Int, end: Int, encoding: Int): String {
+    if (end <= start) return ""
+    if (encoding == 1 && end - start >= 2) {
+        val b0 = bytes[start].toInt() and 0xFF
+        val b1 = bytes[start + 1].toInt() and 0xFF
+        if (b0 == 0xFF && b1 == 0xFE) return TagParsingUtils.decodeText(bytes, start + 2, end - start - 2, Charsets.UTF_16LE)
+        if (b0 == 0xFE && b1 == 0xFF) return TagParsingUtils.decodeText(bytes, start + 2, end - start - 2, Charsets.UTF_16BE)
+        return TagParsingUtils.decodeText(bytes, start, end - start, Charsets.UTF_16LE)
+    }
+    return TagParsingUtils.decodeText(bytes, start, end - start, id3Charset(encoding))
+}
 
 internal data class Id3v2ParseResult(
     val tagData: AudioTagData,
@@ -455,48 +493,11 @@ internal object Id3v2Parser {
             return segments.mapNotNull { seg -> decodeSegment(seg, encoding).trim().takeIf { it.isNotEmpty() } }
         }
 
-        private fun decodeSegment(seg: ByteArray, encoding: Int): String {
-            if (seg.isEmpty()) return ""
-            return when (encoding) {
-                0 -> TagParsingUtils.decodeText(seg, charset = Charsets.ISO_8859_1)
-                1 -> decodeUtf16WithBom(seg)
-                2 -> TagParsingUtils.decodeText(seg, charset = Charsets.UTF_16BE)
-                3 -> TagParsingUtils.decodeText(seg, charset = Charsets.UTF_8)
-                else -> TagParsingUtils.decodeText(seg, charset = Charsets.ISO_8859_1)
-            }
-        }
+        private fun decodeSegment(seg: ByteArray, encoding: Int): String =
+            decodeId3Segment(seg, 0, seg.size, encoding)
 
-        private fun decodeUtf16WithBom(seg: ByteArray): String {
-            if (seg.size >= 2) {
-                val b0 = seg[0].toInt() and 0xFF
-                val b1 = seg[1].toInt() and 0xFF
-                if (b0 == 0xFF && b1 == 0xFE) {
-                    return TagParsingUtils.decodeText(seg, 2, seg.size - 2, Charsets.UTF_16LE)
-                }
-                if (b0 == 0xFE && b1 == 0xFF) {
-                    return TagParsingUtils.decodeText(seg, 2, seg.size - 2, Charsets.UTF_16BE)
-                }
-            }
-            return TagParsingUtils.decodeText(seg, charset = Charsets.UTF_16LE)
-        }
-
-        private fun findNullTerminator(bytes: ByteArray, start: Int, end: Int, encoding: Int): Int {
-            val isUtf16 = encoding == 1 || encoding == 2
-            var i = start
-            if (isUtf16) {
-                while (i + 1 < end) {
-                    if (bytes[i].toInt() == 0 && bytes[i + 1].toInt() == 0) return i
-                    i += 2
-                }
-                return -1
-            } else {
-                while (i < end) {
-                    if (bytes[i].toInt() == 0) return i
-                    i++
-                }
-                return -1
-            }
-        }
+        private fun findNullTerminator(bytes: ByteArray, start: Int, end: Int, encoding: Int): Int =
+            findId3NullTerminator(bytes, start, end, encoding)
 
         private fun nullTermSize(encoding: Int): Int = if (encoding == 1 || encoding == 2) 2 else 1
 
