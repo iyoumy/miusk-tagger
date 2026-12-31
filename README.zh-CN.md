@@ -14,7 +14,7 @@
 ## 使用示例
 
 ```kotlin
-import com.youmy.tagger.MiuskTagger
+import page.yomy.tagger.MiuskTagger
 import java.nio.file.Path
 
 val result = MiuskTagger.read(Path.of("/path/to/track.flac"))

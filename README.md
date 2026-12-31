@@ -14,7 +14,7 @@ A lightweight, pure-Kotlin JVM audio metadata reading library with zero external
 ## Usage
 
 ```kotlin
-import com.youmy.tagger.MiuskTagger
+import page.yomy.tagger.MiuskTagger
 import java.nio.file.Path
 
 val result = MiuskTagger.read(Path.of("/path/to/track.flac"))

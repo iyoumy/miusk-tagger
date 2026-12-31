@@ -2,7 +2,7 @@
 
 ## 定位
 
-`miusk-tagger` 是纯 Kotlin JVM 音频元数据引擎，零外部运行时依赖。它既是 `Miusk` 的 Gradle 子模块，也是独立的 Git Submodule 仓库 `iyoumy/miusk-tagger`。
+`miusk-tagger` 是纯 Kotlin JVM 音频元数据引擎，零外部运行时依赖。它既是 `Miusk` 的 Gradle 子模块，也是独立的 Git Submodule 仓库 `imyomy/miusk-tagger`。
 
 ## 目录结构
 
@@ -13,7 +13,7 @@ miusk-tagger/
 ├── settings.gradle.kts                  # 独立构建入口
 ├── gradle/
 │   └── libs.versions.toml               # 独立版本目录，锁定 Kotlin 版本
-└── src/main/kotlin/com/youmy/tagger/
+└── src/main/kotlin/page/yomy/tagger/
     ├── AudioTagger.kt                   # MiuskTagger 统一入口与 AudioFormatReader SPI
     ├── AudioFormat.kt                   # ContainerFormat 与 AudioCodec 定义
     ├── AudioMetadata.kt                 # 音频属性、标签、封面、歌词、告警模型
@@ -51,6 +51,6 @@ sh ./gradlew :miusk-tagger:test --no-daemon               # 主项目中的标�
 
 ## 与主仓库协作
 
-- 修改公开 API 后，同步检查主仓库 `src/main/kotlin/com/youmy/library/scanner/LibraryScannerEngine.kt` 及相关调用方，并运行主仓库编译和测试。
+- 修改公开 API 后，同步检查主仓库 `src/main/kotlin/page/yomy/library/scanner/LibraryScannerEngine.kt` 及相关调用方，并运行主仓库编译和测试。
 - 本目录是独立 Git Submodule：变更需在 `miusk-tagger/` 内独立提交和推送，再回到主仓库提交 submodule 指针更新。不要破坏 `.git` 链接，也不要把构建产物提交进仓库。
 - 保持主仓库 `Dockerfile` 的 `COPY miusk-tagger ./miusk-tagger` 和 `.dockerignore` 对本目录的放行规则。
